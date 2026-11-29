@@ -12,32 +12,33 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 
 import { AuthApiError, getCurrentUser } from '@/lib/auth-api';
 import { clearAuthSession, getAuthSession } from '@/lib/auth-session';
 import { getAdminDirectory } from '@/lib/admin-api';
 import type { AdminDirectoryRole, AdminDirectoryUser } from '@/lib/admin-api';
+import { adminModules, getAdminModule } from '@/lib/admin-modules';
+import type { AdminModuleId } from '@/lib/admin-modules';
+import { AdminSidebar } from '@/components/admin/admin-sidebar';
 
-type AdminView = 'dashboard' | AdminDirectoryRole;
+type AdminView = 'dashboard' | AdminDirectoryRole | 'module';
 
 const directoryConfig: Record<
   AdminDirectoryRole,
-  { title: string; description: string; route: '/admin/users' | '/admin/agents' | '/admin/field-officers' }
+  { title: string; description: string }
 > = {
   user: {
-    title: 'Users',
-    description: 'Browse standard Gocofa accounts.',
-    route: '/admin/users',
+    title: 'User Management and Roles',
+    description: 'Browse user accounts. Role assignment tools are planned.',
   },
   agent: {
-    title: 'Agents',
-    description: 'Browse registered agents.',
-    route: '/admin/agents',
+    title: 'Buying Agent Management',
+    description: 'Browse registered buying agents.',
   },
   field_officer: {
-    title: 'Field officers',
+    title: 'Field Officer Management',
     description: 'Browse registered field officers.',
-    route: '/admin/field-officers',
   },
 };
 
@@ -45,7 +46,13 @@ function roleLabel(role: AdminDirectoryRole) {
   return role === 'field_officer' ? 'Field officer' : role === 'agent' ? 'Agent' : 'User';
 }
 
-export function AdminScreen({ view }: { view: AdminView }) {
+export function AdminScreen({
+  view,
+  moduleId,
+}: {
+  view: AdminView;
+  moduleId?: AdminModuleId;
+}) {
   const router = useRouter();
   const [adminName, setAdminName] = useState('');
   const [users, setUsers] = useState<AdminDirectoryUser[]>([]);
@@ -54,6 +61,7 @@ export function AdminScreen({ view }: { view: AdminView }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [isNavigationOpen, setIsNavigationOpen] = useState(false);
 
   const loadScreen = useCallback(async (refresh = false, initial = false) => {
     if (refresh) {
@@ -77,7 +85,7 @@ export function AdminScreen({ view }: { view: AdminView }) {
       }
 
       setAdminName(profile.fullName);
-      if (view !== 'dashboard') {
+      if (view !== 'dashboard' && view !== 'module') {
         setUsers(await getAdminDirectory(session.token, view));
       }
     } catch (loadError) {
@@ -127,12 +135,63 @@ export function AdminScreen({ view }: { view: AdminView }) {
     }
   };
 
-  const directoryRole = view === 'dashboard' ? null : view;
-  const pageTitle = directoryRole ? directoryConfig[directoryRole].title : 'Admin dashboard';
+  const directoryRole =
+    view !== 'dashboard' && view !== 'module' ? view : null;
+  const selectedModule = view === 'module' ? getAdminModule(moduleId) : undefined;
+  const pageTitle = directoryRole
+    ? directoryConfig[directoryRole].title
+    : view === 'module'
+      ? selectedModule?.title ?? 'Module not found'
+      : `Welcome, ${adminName}`;
+  const pageDescription = directoryRole
+    ? directoryConfig[directoryRole].description
+    : view === 'module'
+      ? selectedModule?.description ?? 'This module could not be found.'
+      : 'Manage the people and roles across your Gocofa workspace.';
+
+  const openModule = (module: (typeof adminModules)[number]) => {
+    if (module.target.kind === 'directory') {
+      router.push(module.target.route);
+      return;
+    }
+    router.push({ pathname: '/admin/modules/[module]', params: { module: module.id } });
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" />
+      <AdminSidebar
+        isSigningOut={isSigningOut}
+        moduleId={moduleId}
+        onClose={() => setIsNavigationOpen(false)}
+        onSignOut={handleSignOut}
+        view={view}
+        visible={isNavigationOpen}
+      />
+      <View style={styles.headerContainer}>
+        <View style={styles.topBar}>
+          <View style={styles.leftNavigation}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                isNavigationOpen ? 'Close navigation menu' : 'Open navigation menu'
+              }
+              accessibilityState={{ expanded: isNavigationOpen }}
+              onPress={() => setIsNavigationOpen((isOpen) => !isOpen)}
+              style={styles.menuButton}>
+              <MaterialDesignIcons color={colors.blue} name="menu" size={25} />
+            </Pressable>
+            <Text style={styles.brand}>GOCOFA</Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            disabled={isSigningOut}
+            onPress={() => void handleSignOut()}
+            style={styles.signOutButton}>
+            <Text style={styles.signOutLabel}>{isSigningOut ? 'Signing out…' : 'Sign out'}</Text>
+          </Pressable>
+        </View>
+      </View>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
@@ -144,26 +203,6 @@ export function AdminScreen({ view }: { view: AdminView }) {
           />
         }>
         <View style={styles.content}>
-          <View style={styles.topBar}>
-            {directoryRole ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => router.replace('/admin')}
-                style={styles.backButton}>
-                <Text style={styles.backLabel}>‹  Admin</Text>
-              </Pressable>
-            ) : (
-              <Text style={styles.brand}>GOCOFA</Text>
-            )}
-            <Pressable
-              accessibilityRole="button"
-              disabled={isSigningOut}
-              onPress={() => void handleSignOut()}
-              style={styles.signOutButton}>
-              <Text style={styles.signOutLabel}>{isSigningOut ? 'Signing out…' : 'Sign out'}</Text>
-            </Pressable>
-          </View>
-
           {isLoading ? (
             <View style={styles.loading}>
               <ActivityIndicator color={colors.blue} size="large" />
@@ -172,14 +211,8 @@ export function AdminScreen({ view }: { view: AdminView }) {
             <>
               <View style={styles.heading}>
                 <Text style={styles.eyebrow}>ADMINISTRATION</Text>
-                <Text style={styles.title}>
-                  {directoryRole ? pageTitle : `Welcome, ${adminName}`}
-                </Text>
-                <Text style={styles.subtitle}>
-                  {directoryRole
-                    ? directoryConfig[directoryRole].description
-                    : 'Manage the people and roles across your Gocofa workspace.'}
-                </Text>
+                <Text style={styles.title}>{pageTitle}</Text>
+                <Text style={styles.subtitle}>{pageDescription}</Text>
               </View>
 
               {error && (
@@ -210,7 +243,9 @@ export function AdminScreen({ view }: { view: AdminView }) {
                   {visibleUsers.length === 0 ? (
                     <View style={styles.emptyState}>
                       <Text style={styles.emptyTitle}>
-                        {users.length === 0 ? `No ${pageTitle.toLowerCase()} yet` : 'No matches'}
+                        {users.length === 0
+                          ? `No ${roleLabel(directoryRole).toLowerCase()} accounts yet`
+                          : 'No matches'}
                       </Text>
                       <Text style={styles.emptyText}>
                         {users.length === 0
@@ -223,9 +258,11 @@ export function AdminScreen({ view }: { view: AdminView }) {
                       {visibleUsers.map((user) => (
                         <View key={user.id} style={styles.userCard}>
                           <View style={styles.avatar}>
-                            <Text style={styles.avatarLabel}>
-                              {user.fullName.trim().charAt(0).toUpperCase()}
-                            </Text>
+                            <MaterialDesignIcons
+                              color={colors.blue}
+                              name="account-circle"
+                              size={24}
+                            />
                           </View>
                           <View style={styles.userDetails}>
                             <Text numberOfLines={1} style={styles.userName}>
@@ -243,20 +280,47 @@ export function AdminScreen({ view }: { view: AdminView }) {
                 </View>
               ) : null}
 
+              {!error && view === 'module' && (
+                <View style={styles.modulePlaceholder}>
+                  <View style={styles.placeholderIcon}>
+                    <MaterialDesignIcons
+                      color={colors.blue}
+                      name={selectedModule?.icon ?? 'view-dashboard'}
+                      size={34}
+                    />
+                  </View>
+                  <Text style={styles.placeholderTitle}>
+                    {selectedModule ? 'Coming soon' : 'Module not found'}
+                  </Text>
+                  <Text style={styles.placeholderDescription}>
+                    {selectedModule
+                      ? `${selectedModule.title} is planned, but its data and actions are not available yet.`
+                      : 'Choose a module from the navigation menu.'}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => router.replace('/admin')}
+                    style={styles.placeholderButton}>
+                    <Text style={styles.placeholderButtonLabel}>Back to dashboard</Text>
+                  </Pressable>
+                </View>
+              )}
+
               {!error && view === 'dashboard' && (
                 <View style={styles.directoryCards}>
-                  {(Object.keys(directoryConfig) as AdminDirectoryRole[]).map((role) => {
-                    const item = directoryConfig[role];
+                  {adminModules.map((item) => {
                     return (
                       <Pressable
                         accessibilityRole="button"
-                        key={role}
-                        onPress={() => router.push(item.route)}
+                        key={item.id}
+                        onPress={() => openModule(item)}
                         style={({ pressed }) => [styles.directoryCard, pressed && styles.pressed]}>
                         <View style={styles.cardIcon}>
-                          <Text style={styles.cardIconLabel}>
-                            {role === 'field_officer' ? 'F' : role === 'agent' ? 'A' : 'U'}
-                          </Text>
+                          <MaterialDesignIcons
+                            color={colors.blue}
+                            name={item.icon}
+                            size={24}
+                          />
                         </View>
                         <View style={styles.cardCopy}>
                           <Text style={styles.cardTitle}>{item.title}</Text>
@@ -295,6 +359,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 12,
   },
+  headerContainer: {
+    width: '100%',
+    maxWidth: 680,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 12,
+  },
   content: {
     width: '100%',
     maxWidth: 680,
@@ -306,21 +377,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  leftNavigation: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   brand: {
     color: colors.blue,
     fontSize: 13,
     fontWeight: '800',
     letterSpacing: 2,
   },
-  backButton: {
+  menuButton: {
+    width: 44,
     minHeight: 44,
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingRight: 12,
-  },
-  backLabel: {
-    color: colors.blue,
-    fontSize: 15,
-    fontWeight: '700',
   },
   signOutButton: {
     minHeight: 40,
@@ -362,6 +434,49 @@ const styles = StyleSheet.create({
   directoryCards: {
     gap: 12,
   },
+  modulePlaceholder: {
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  placeholderIcon: {
+    width: 64,
+    height: 64,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 20,
+    backgroundColor: '#EAF0FC',
+  },
+  placeholderTitle: {
+    marginTop: 18,
+    color: colors.dark,
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  placeholderDescription: {
+    marginTop: 8,
+    color: colors.muted,
+    fontSize: 14,
+    lineHeight: 21,
+    textAlign: 'center',
+  },
+  placeholderButton: {
+    minHeight: 46,
+    justifyContent: 'center',
+    marginTop: 22,
+    paddingHorizontal: 18,
+    borderRadius: 13,
+    backgroundColor: colors.blue,
+  },
+  placeholderButtonLabel: {
+    color: colors.white,
+    fontSize: 14,
+    fontWeight: '700',
+  },
   directoryCard: {
     minHeight: 88,
     flexDirection: 'row',
@@ -383,11 +498,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 14,
     backgroundColor: '#EAF0FC',
-  },
-  cardIconLabel: {
-    color: colors.blue,
-    fontSize: 18,
-    fontWeight: '800',
   },
   cardCopy: {
     flex: 1,
@@ -456,11 +566,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 21,
     backgroundColor: '#EAF0FC',
-  },
-  avatarLabel: {
-    color: colors.blue,
-    fontSize: 16,
-    fontWeight: '800',
   },
   userDetails: {
     flex: 1,
