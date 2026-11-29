@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import jwt from 'jsonwebtoken';
+import test from 'node:test';
+
+process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
+
+const { createApp } = await import('../src/app.js');
+
+const adminId = '00000000-0000-4000-8000-000000000001';
+const agentRoleId = '00000000-0000-4000-8000-000000000002';
+const agentUserId = '00000000-0000-4000-8000-000000000003';
+const permissions = [
+  { id: '00000000-0000-4000-8000-000000000011', resource: 'agents', action: 'read' },
+  { id: '00000000-0000-4000-8000-000000000012', resource: 'agents', action: 'update' },
+  {
+    id: '00000000-0000-4000-8000-000000000013',
+    resource: 'field_officers',
+    action: 'read',
+  },
+];
+
+function createMemoryPool() {
+  const roles = [
+    { id: '00000000-0000-4000-8000-000000000001', name: 'admin' },
+    { id: agentRoleId, name: 'agent' },
+  ];
+  const userRoles = new Map([
+    [adminId, 'admin'],
+    [agentUserId, 'agent'],
+  ]);
+  const rolePermissions = new Map([['admin', new Set(permissions.map((item) => item.id))]]);
+
+  return {
+    rolePermissions,
+    async query(sql, values = []) {
+      if (sql.includes("roles.name = 'admin'")) {
+        const role = userRoles.get(values[0]);
+        return { rowCount: role === 'admin' ? 1 : 0, rows: role === 'admin' ? [{}] : [] };
+      }
+
+      if (sql.includes('FROM permissions') && sql.includes('ORDER BY resource, action')) {
+        return { rowCount: permissions.length, rows: permissions };
+      }
+
+      throw new Error('Unexpected query in test database.');
+    },
+    async connect() {
+      return {
+        async query(sql, values = []) {
+          if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) {
+            return { rowCount: null, rows: [] };
+          }
+
+          if (sql.includes('SELECT id, name FROM roles WHERE name = $1')) {
+            const role = roles.find((item) => item.name === values[0]);
+            return { rowCount: role ? 1 : 0, rows: role ? [role] : [] };
+          }
+
+          if (sql.includes('FROM permissions') && sql.includes('ANY($1::text[])')) {
+            const requested = new Set(values[0]);
+            const rows = permissions
+              .filter((permission) => requested.has(`${permission.resource}:${permission.action}`))
+              .map((permission) => ({
+                id: permission.id,
+                key: `${permission.resource}:${permission.action}`,
+              }));
+            return { rowCount: rows.length, rows };
+          }
+
+          if (sql.includes('DELETE FROM role_permissions')) {
+            const role = roles.find((item) => item.id === values[0]);
+            rolePermissions.set(role.name, new Set());
+            return { rowCount: 0, rows: [] };
+          }
+
+          if (sql.includes('INSERT INTO role_permissions')) {
+            const role = roles.find((item) => item.id === values[0]);
+            rolePermissions.set(role.name, new Set(values[1]));
+            return { rowCount: values[1].length, rows: [] };
+          }
+
+          throw new Error('Unexpected query in test database.');
+        },
+        release() {},
+      };
+    },
+  };
+}
+
+function tokenFor(userId) {
+  return jwt.sign({}, process.env.JWT_SECRET, {
+    subject: userId,
+    issuer: 'gocofa-api',
+    audience: 'gocofa-app',
+    expiresIn: '1h',
+  });
+}
+
+test('only admins can replace role permissions', async (context) => {
+  const pool = createMemoryPool();
+  const server = createApp(pool).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  context.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  const denied = await fetch(`${baseUrl}/api/admin/permissions`, {
+    headers: { Authorization: `Bearer ${tokenFor(agentUserId)}` },
+  });
+  assert.equal(denied.status, 403);
+
+  const assigned = await fetch(`${baseUrl}/api/admin/roles/agent/permissions`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${tokenFor(adminId)}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ permissions: ['agents:read', 'agents:update'] }),
+  });
+  assert.equal(assigned.status, 200);
+  assert.deepEqual((await assigned.json()).permissions, ['agents:read', 'agents:update']);
+  assert.deepEqual(
+    [...pool.rolePermissions.get('agent')].sort(),
+    [permissions[0].id, permissions[1].id].sort(),
+  );
+
+  const adminRoleUpdate = await fetch(`${baseUrl}/api/admin/roles/admin/permissions`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${tokenFor(adminId)}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ permissions: [] }),
+  });
+  assert.equal(adminRoleUpdate.status, 400);
+});

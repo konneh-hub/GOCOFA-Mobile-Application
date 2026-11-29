@@ -1,0 +1,70 @@
+import { Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+
+import type { AuthSession } from './auth-api';
+
+const sessionKey = 'gocofa.auth-session';
+let webSession: string | null = null;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isAuthSession(value: unknown): value is AuthSession {
+  if (!isRecord(value) || !isRecord(value.user)) {
+    return false;
+  }
+  const user = value.user;
+  return (
+    typeof value.token === 'string' &&
+    typeof user.id === 'string' &&
+    typeof user.fullName === 'string' &&
+    (typeof user.email === 'string' || user.email === null) &&
+    (typeof user.phone === 'string' || user.phone === null) &&
+    typeof user.role === 'string'
+  );
+}
+
+async function readSessionValue() {
+  return Platform.OS === 'web'
+    ? webSession
+    : SecureStore.getItemAsync(sessionKey);
+}
+
+async function writeSessionValue(value: string) {
+  if (Platform.OS === 'web') {
+    webSession = value;
+    return;
+  }
+  await SecureStore.setItemAsync(sessionKey, value);
+}
+
+export async function saveAuthSession(session: AuthSession) {
+  await writeSessionValue(JSON.stringify(session));
+}
+
+export async function getAuthSession(): Promise<AuthSession | null> {
+  const value = await readSessionValue();
+  if (value === null) {
+    return null;
+  }
+
+  let session: unknown;
+  try {
+    session = JSON.parse(value);
+  } catch {
+    throw new Error('Saved sign-in data is corrupted. Please log in again.');
+  }
+  if (!isAuthSession(session)) {
+    throw new Error('Saved sign-in data is invalid. Please log in again.');
+  }
+  return session;
+}
+
+export async function clearAuthSession() {
+  if (Platform.OS === 'web') {
+    webSession = null;
+    return;
+  }
+  await SecureStore.deleteItemAsync(sessionKey);
+}
