@@ -79,6 +79,7 @@ RETURNING id;
 
 Confirm exactly one account was updated. Admin-only endpoints accept a bearer token:
 
+- `GET /api/admin/users?role=user|agent|field_officer` lists accounts for one role. The app's admin dashboard links to separate user, agent, and field officer directories.
 - `GET /api/admin/permissions` lists available permission keys.
 - `GET /api/admin/roles` lists roles and their assigned permission keys.
 - `PUT /api/admin/roles/:roleName/permissions` replaces a role's permissions, for example `{"permissions":["agents:read","field_officers:update"]}`.

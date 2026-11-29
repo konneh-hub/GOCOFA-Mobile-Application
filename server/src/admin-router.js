@@ -6,6 +6,34 @@ const router = Router();
 
 router.use(requireAuth, requireAdmin);
 
+router.get('/users', async (request, response) => {
+  const { role } = request.query;
+  if (!['user', 'agent', 'field_officer'].includes(role)) {
+    return response.status(400).json({
+      error: 'role must be user, agent, or field_officer.',
+    });
+  }
+
+  const result = await request.app.locals.pool.query(
+    `SELECT users.id, users.full_name, users.email, users.phone,
+            roles.name AS role_name
+     FROM users
+     JOIN roles ON roles.id = users.role_id
+     WHERE roles.name = $1
+     ORDER BY users.created_at DESC, users.full_name`,
+    [role],
+  );
+  return response.json({
+    users: result.rows.map((user) => ({
+      id: user.id,
+      fullName: user.full_name,
+      email: user.email,
+      phone: user.phone,
+      role: user.role_name,
+    })),
+  });
+});
+
 router.get('/permissions', async (request, response) => {
   const result = await request.app.locals.pool.query(
     `SELECT id, resource, action

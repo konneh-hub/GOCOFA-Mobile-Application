@@ -10,6 +10,15 @@ const { createApp } = await import('../src/app.js');
 const adminId = '00000000-0000-4000-8000-000000000001';
 const agentRoleId = '00000000-0000-4000-8000-000000000002';
 const agentUserId = '00000000-0000-4000-8000-000000000003';
+const agentDirectory = [
+  {
+    id: agentUserId,
+    full_name: 'Agent One',
+    email: 'agent@example.com',
+    phone: null,
+    role_name: 'agent',
+  },
+];
 const permissions = [
   { id: '00000000-0000-4000-8000-000000000011', resource: 'agents', action: 'read' },
   { id: '00000000-0000-4000-8000-000000000012', resource: 'agents', action: 'update' },
@@ -37,6 +46,11 @@ function createMemoryPool() {
       if (sql.includes("roles.name = 'admin'")) {
         const role = userRoles.get(values[0]);
         return { rowCount: role === 'admin' ? 1 : 0, rows: role === 'admin' ? [{}] : [] };
+      }
+
+      if (sql.includes('FROM users') && sql.includes('ORDER BY users.created_at DESC')) {
+        const rows = values[0] === 'agent' ? agentDirectory : [];
+        return { rowCount: rows.length, rows };
       }
 
       if (sql.includes('FROM permissions') && sql.includes('ORDER BY resource, action')) {
@@ -110,6 +124,7 @@ test('only admins can replace role permissions', async (context) => {
   const denied = await fetch(`${baseUrl}/api/admin/permissions`, {
     headers: { Authorization: `Bearer ${tokenFor(agentUserId)}` },
   });
+
   assert.equal(denied.status, 403);
 
   const assigned = await fetch(`${baseUrl}/api/admin/roles/agent/permissions`, {
@@ -136,4 +151,35 @@ test('only admins can replace role permissions', async (context) => {
     body: JSON.stringify({ permissions: [] }),
   });
   assert.equal(adminRoleUpdate.status, 400);
+});
+
+test('admins can list users by role and invalid roles are rejected', async (context) => {
+  const server = createApp(createMemoryPool()).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  context.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}/api/admin/users`;
+  const headers = { Authorization: `Bearer ${tokenFor(adminId)}` };
+
+  const response = await fetch(`${baseUrl}?role=agent`, { headers });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).users, [
+    {
+      id: agentUserId,
+      fullName: 'Agent One',
+      email: 'agent@example.com',
+      phone: null,
+      role: 'agent',
+    },
+  ]);
+
+  const denied = await fetch(`${baseUrl}?role=agent`, {
+    headers: { Authorization: `Bearer ${tokenFor(agentUserId)}` },
+  });
+  assert.equal(denied.status, 403);
+
+  const invalidRole = await fetch(`${baseUrl}?role=admin`, { headers });
+  assert.equal(invalidRole.status, 400);
 });

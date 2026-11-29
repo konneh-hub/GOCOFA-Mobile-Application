@@ -33,6 +33,10 @@ export default function HomeScreen() {
         }
         const profile = await getCurrentUser(session.token);
         if (active) {
+          if (profile.role === 'admin') {
+            router.replace('/admin');
+            return;
+          }
           setUser(profile);
         }
       } catch (loadError) {
