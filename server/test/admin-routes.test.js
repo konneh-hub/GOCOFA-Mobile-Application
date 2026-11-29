@@ -10,6 +10,7 @@ const { createApp } = await import('../src/app.js');
 const adminId = '00000000-0000-4000-8000-000000000001';
 const agentRoleId = '00000000-0000-4000-8000-000000000002';
 const agentUserId = '00000000-0000-4000-8000-000000000003';
+const standardUserId = '00000000-0000-4000-8000-000000000004';
 const agentDirectory = [
   {
     id: agentUserId,
@@ -33,11 +34,24 @@ function createMemoryPool() {
   const roles = [
     { id: '00000000-0000-4000-8000-000000000001', name: 'admin' },
     { id: agentRoleId, name: 'agent' },
+    { id: '00000000-0000-4000-8000-000000000005', name: 'user' },
+    { id: '00000000-0000-4000-8000-000000000006', name: 'field_officer' },
   ];
   const userRoles = new Map([
     [adminId, 'admin'],
     [agentUserId, 'agent'],
+    [standardUserId, 'user'],
   ]);
+  const directoryUsers = [
+    ...agentDirectory.map((user) => ({ ...user })),
+    {
+      id: standardUserId,
+      full_name: 'Standard User',
+      email: 'user@example.com',
+      phone: null,
+      role_name: 'user',
+    },
+  ];
   const rolePermissions = new Map([['admin', new Set(permissions.map((item) => item.id))]]);
 
   return {
@@ -48,9 +62,50 @@ function createMemoryPool() {
         return { rowCount: role === 'admin' ? 1 : 0, rows: role === 'admin' ? [{}] : [] };
       }
 
-      if (sql.includes('FROM users') && sql.includes('ORDER BY users.created_at DESC')) {
-        const rows = values[0] === 'agent' ? agentDirectory : [];
+      if (sql.includes('GROUP BY roles.name')) {
+        const rows = [
+          { role: 'agent', count: 1 },
+          { role: 'field_officer', count: 0 },
+          { role: 'user', count: 2 },
+        ];
         return { rowCount: rows.length, rows };
+      }
+
+      if (sql.includes('generate_series')) {
+        const rows = [
+          { month: '2026-06', count: 0 },
+          { month: '2026-07', count: 0 },
+          { month: '2026-08', count: 1 },
+          { month: '2026-09', count: 0 },
+          { month: '2026-10', count: 1 },
+          { month: '2026-11', count: 1 },
+        ];
+        return { rowCount: rows.length, rows };
+      }
+
+      if (sql.includes('FROM users') && sql.includes('ORDER BY users.created_at DESC')) {
+        const rows = directoryUsers.filter((user) => values[0].includes(user.role_name));
+        return { rowCount: rows.length, rows };
+      }
+
+      if (sql.includes('UPDATE users AS target')) {
+        const [userId, role] = values;
+        const user = directoryUsers.find((item) => item.id === userId);
+        if (!user || userRoles.get(userId) === 'admin') {
+          return { rowCount: 0, rows: [] };
+        }
+
+        userRoles.set(userId, role);
+        user.role_name = role;
+        return {
+          rowCount: 1,
+          rows: [{
+            id: user.id,
+            full_name: user.full_name,
+            email: user.email,
+            phone: user.phone,
+          }],
+        };
       }
 
       if (sql.includes('FROM permissions') && sql.includes('ORDER BY resource, action')) {
@@ -163,6 +218,10 @@ test('admins can list users by role and invalid roles are rejected', async (cont
   const baseUrl = `http://127.0.0.1:${address.port}/api/admin/users`;
   const headers = { Authorization: `Bearer ${tokenFor(adminId)}` };
 
+  const allUsers = await fetch(baseUrl, { headers });
+  assert.equal(allUsers.status, 200);
+  assert.deepEqual((await allUsers.json()).users.map((user) => user.role), ['agent', 'user']);
+
   const response = await fetch(`${baseUrl}?role=agent`, { headers });
   assert.equal(response.status, 200);
   assert.deepEqual((await response.json()).users, [
@@ -182,4 +241,84 @@ test('admins can list users by role and invalid roles are rejected', async (cont
 
   const invalidRole = await fetch(`${baseUrl}?role=admin`, { headers });
   assert.equal(invalidRole.status, 400);
+});
+
+test('admins can reassign non-admin user roles but cannot assign the admin role', async (context) => {
+  const server = createApp(createMemoryPool()).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  context.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}/api/admin/users`;
+  const headers = {
+    Authorization: `Bearer ${tokenFor(adminId)}`,
+    'Content-Type': 'application/json',
+  };
+
+  const reassigned = await fetch(`${baseUrl}/${standardUserId}/role`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ role: 'field_officer' }),
+  });
+  assert.equal(reassigned.status, 200);
+  assert.equal((await reassigned.json()).user.role, 'field_officer');
+
+  const adminRoleAssignment = await fetch(`${baseUrl}/${standardUserId}/role`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ role: 'admin' }),
+  });
+  assert.equal(adminRoleAssignment.status, 400);
+
+  const administratorReassignment = await fetch(`${baseUrl}/${adminId}/role`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ role: 'user' }),
+  });
+  assert.equal(administratorReassignment.status, 404);
+
+  const denied = await fetch(`${baseUrl}/${standardUserId}/role`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${tokenFor(agentUserId)}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ role: 'agent' }),
+  });
+  assert.equal(denied.status, 403);
+});
+
+test('admins can load directory counts and monthly registration analytics', async (context) => {
+  const server = createApp(createMemoryPool()).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  context.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}/api/admin/analytics`;
+  const headers = { Authorization: `Bearer ${tokenFor(adminId)}` };
+
+  const response = await fetch(baseUrl, { headers });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    roleCounts: [
+      { role: 'agent', count: 1 },
+      { role: 'field_officer', count: 0 },
+      { role: 'user', count: 2 },
+    ],
+    monthlyRegistrations: [
+      { month: '2026-06', count: 0 },
+      { month: '2026-07', count: 0 },
+      { month: '2026-08', count: 1 },
+      { month: '2026-09', count: 0 },
+      { month: '2026-10', count: 1 },
+      { month: '2026-11', count: 1 },
+    ],
+  });
+
+  const denied = await fetch(baseUrl, {
+    headers: { Authorization: `Bearer ${tokenFor(agentUserId)}` },
+  });
+  assert.equal(denied.status, 403);
 });

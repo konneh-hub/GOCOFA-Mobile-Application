@@ -79,7 +79,11 @@ RETURNING id;
 
 Confirm exactly one account was updated. Admin-only endpoints accept a bearer token:
 
-- `GET /api/admin/users?role=user|agent|field_officer` lists accounts for one role. The admin dashboard includes User Management and Roles, Farmer Management, Farm and GPS Mapping, Field Officer Management, Buying Agent Management, Cocoa Purchasing, Inventory Management, Product Management, Market Place, Customer Management, Order Management, Report and Analytics, and Notifications & Audit Logs. User, agent, and field officer modules currently show account directories; other modules are placeholders until their data and workflows are implemented.
+- `GET /api/admin/analytics` returns account totals by role and monthly registrations for the last six months. The admin dashboard visualizes these live metrics.
+- `GET /api/admin/users` lists user, agent, and field officer accounts; `?role=user|agent|field_officer` filters by role.
+- `PUT /api/admin/users/:userId/role` assigns a user, agent, or field officer role. Administrator accounts cannot be reassigned.
+- The User Management and Roles screen supports searchable account directories, individual role assignment, and CRUD permission editing for each non-admin role.
+- The dashboard also includes Farmer Management, Farm and GPS Mapping, Field Officer Management, Buying Agent Management, Cocoa Purchasing, Inventory Management, Product Management, Market Place, Customer Management, Order Management, Report and Analytics, and Notifications & Audit Logs. Farmer, mapping, purchasing, inventory, product, marketplace, customer, order, and audit-log modules remain placeholders until their data and workflows are implemented.
 - `GET /api/admin/permissions` lists available permission keys.
 - `GET /api/admin/roles` lists roles and their assigned permission keys.
 - `PUT /api/admin/roles/:roleName/permissions` replaces a role's permissions, for example `{"permissions":["agents:read","field_officers:update"]}`.

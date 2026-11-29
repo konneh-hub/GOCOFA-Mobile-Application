@@ -6,22 +6,71 @@ const router = Router();
 
 router.use(requireAuth, requireAdmin);
 
+router.get('/analytics', async (request, response) => {
+  const roles = ['user', 'agent', 'field_officer'];
+  const [roleCounts, monthlyRegistrations] = await Promise.all([
+    request.app.locals.pool.query(
+      `SELECT roles.name AS role, COUNT(users.id)::int AS count
+       FROM roles
+       LEFT JOIN users ON users.role_id = roles.id
+       WHERE roles.name = ANY($1::text[])
+       GROUP BY roles.name
+       ORDER BY roles.name`,
+      [roles],
+    ),
+    request.app.locals.pool.query(
+      `WITH months AS (
+         SELECT generate_series(
+           date_trunc('month', CURRENT_DATE) - INTERVAL '5 months',
+           date_trunc('month', CURRENT_DATE),
+           INTERVAL '1 month'
+         )::date AS month
+       ),
+       registrations AS (
+         SELECT date_trunc('month', users.created_at)::date AS month,
+                COUNT(users.id)::int AS count
+         FROM users
+         JOIN roles ON roles.id = users.role_id
+         WHERE roles.name = ANY($1::text[])
+           AND users.created_at >= (SELECT MIN(month) FROM months)
+           AND users.created_at < (
+             SELECT MAX(month) + INTERVAL '1 month' FROM months
+           )
+         GROUP BY 1
+       )
+       SELECT to_char(months.month, 'YYYY-MM') AS month,
+              COALESCE(registrations.count, 0)::int AS count
+       FROM months
+       LEFT JOIN registrations USING (month)
+       ORDER BY months.month`,
+      [roles],
+    ),
+  ]);
+
+  return response.json({
+    roleCounts: roleCounts.rows,
+    monthlyRegistrations: monthlyRegistrations.rows,
+  });
+});
+
 router.get('/users', async (request, response) => {
   const { role } = request.query;
-  if (!['user', 'agent', 'field_officer'].includes(role)) {
+  const allowedRoles = ['user', 'agent', 'field_officer'];
+  if (role !== undefined && (typeof role !== 'string' || !allowedRoles.includes(role))) {
     return response.status(400).json({
       error: 'role must be user, agent, or field_officer.',
     });
   }
 
+  const roles = role === undefined ? allowedRoles : [role];
   const result = await request.app.locals.pool.query(
     `SELECT users.id, users.full_name, users.email, users.phone,
             roles.name AS role_name
      FROM users
      JOIN roles ON roles.id = users.role_id
-     WHERE roles.name = $1
+     WHERE roles.name = ANY($1::text[])
      ORDER BY users.created_at DESC, users.full_name`,
-    [role],
+    [roles],
   );
   return response.json({
     users: result.rows.map((user) => ({
@@ -31,6 +80,48 @@ router.get('/users', async (request, response) => {
       phone: user.phone,
       role: user.role_name,
     })),
+  });
+});
+
+router.put('/users/:userId/role', async (request, response) => {
+  const { userId } = request.params;
+  const { role } = request.body ?? {};
+  const allowedRoles = ['user', 'agent', 'field_officer'];
+
+  if (typeof role !== 'string' || !allowedRoles.includes(role)) {
+    return response.status(400).json({
+      error: 'role must be user, agent, or field_officer.',
+    });
+  }
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+    return response.status(400).json({ error: 'userId must be a UUID.' });
+  }
+
+  const result = await request.app.locals.pool.query(
+    `UPDATE users AS target
+     SET role_id = target_role.id
+     FROM roles AS target_role
+     WHERE target.id = $1::uuid
+       AND target_role.name = $2
+       AND target.role_id <> (SELECT id FROM roles WHERE name = 'admin')
+     RETURNING target.id, target.full_name, target.email, target.phone`,
+    [userId, role],
+  );
+  if (result.rowCount === 0) {
+    return response.status(404).json({
+      error: 'User not found or administrator accounts cannot be reassigned.',
+    });
+  }
+
+  const [user] = result.rows;
+  return response.json({
+    user: {
+      id: user.id,
+      fullName: user.full_name,
+      email: user.email,
+      phone: user.phone,
+      role,
+    },
   });
 });
 

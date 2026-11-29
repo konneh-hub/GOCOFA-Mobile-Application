@@ -16,11 +16,28 @@ import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-
 
 import { AuthApiError, getCurrentUser } from '@/lib/auth-api';
 import { clearAuthSession, getAuthSession } from '@/lib/auth-session';
-import { getAdminDirectory } from '@/lib/admin-api';
-import type { AdminDirectoryRole, AdminDirectoryUser } from '@/lib/admin-api';
+import {
+  getAdminAnalytics,
+  getAdminDirectory,
+  getAdminPermissions,
+  getAdminRoles,
+  getAdminUsers,
+  updateAdminUserRole,
+  updateAdminRolePermissions,
+} from '@/lib/admin-api';
+import type {
+  AdminAnalytics,
+  AdminDirectoryRole,
+  AdminDirectoryUser,
+  AdminPermission,
+  AdminRole,
+} from '@/lib/admin-api';
 import { adminModules, getAdminModule } from '@/lib/admin-modules';
 import type { AdminModuleId } from '@/lib/admin-modules';
+import { AdminAnalyticsPanel } from '@/components/admin/admin-analytics';
+import { AdminRoleManagement } from '@/components/admin/admin-role-management';
 import { AdminSidebar } from '@/components/admin/admin-sidebar';
+import { AdminUserRoleEditor } from '@/components/admin/admin-user-role-editor';
 
 type AdminView = 'dashboard' | AdminDirectoryRole | 'module';
 
@@ -30,7 +47,7 @@ const directoryConfig: Record<
 > = {
   user: {
     title: 'User Management and Roles',
-    description: 'Browse user accounts. Role assignment tools are planned.',
+    description: 'Browse user accounts and manage role permissions.',
   },
   agent: {
     title: 'Buying Agent Management',
@@ -55,8 +72,13 @@ export function AdminScreen({
 }) {
   const router = useRouter();
   const [adminName, setAdminName] = useState('');
+  const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
   const [users, setUsers] = useState<AdminDirectoryUser[]>([]);
+  const [roles, setRoles] = useState<AdminRole[]>([]);
+  const [permissions, setPermissions] = useState<AdminPermission[]>([]);
+  const [editingUser, setEditingUser] = useState<AdminDirectoryUser | null>(null);
   const [search, setSearch] = useState('');
+  const [userManagementTab, setUserManagementTab] = useState<'users' | 'roles'>('users');
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -85,7 +107,18 @@ export function AdminScreen({
       }
 
       setAdminName(profile.fullName);
-      if (view !== 'dashboard' && view !== 'module') {
+      if (view === 'dashboard') {
+        setAnalytics(await getAdminAnalytics(session.token));
+      } else if (view === 'user') {
+        const [nextUsers, nextRoles, nextPermissions] = await Promise.all([
+          getAdminUsers(session.token),
+          getAdminRoles(session.token),
+          getAdminPermissions(session.token),
+        ]);
+        setUsers(nextUsers);
+        setRoles(nextRoles);
+        setPermissions(nextPermissions);
+      } else if (view !== 'module') {
         setUsers(await getAdminDirectory(session.token, view));
       }
     } catch (loadError) {
@@ -135,6 +168,71 @@ export function AdminScreen({
     }
   };
 
+  const handleSaveRolePermissions = async (roleName: string, permissionKeys: string[]) => {
+    const session = await getAuthSession();
+    if (!session) {
+      router.replace('/');
+      throw new Error('Your session has expired. Sign in again to continue.');
+    }
+
+    try {
+      const savedPermissions = await updateAdminRolePermissions(
+        session.token,
+        roleName,
+        permissionKeys,
+      );
+      setRoles((currentRoles) =>
+        currentRoles.map((role) =>
+          role.name === roleName ? { ...role, permissions: savedPermissions } : role,
+        ),
+      );
+      return savedPermissions;
+    } catch (saveError) {
+      if (saveError instanceof AuthApiError && saveError.status === 401) {
+        try {
+          await clearAuthSession();
+          router.replace('/');
+        } catch (clearError) {
+          throw new Error(
+            clearError instanceof Error
+              ? clearError.message
+              : 'Unable to clear the expired session.',
+          );
+        }
+      }
+      throw saveError;
+    }
+  };
+
+  const handleUpdateUserRole = async (userId: string, role: AdminDirectoryRole) => {
+    const session = await getAuthSession();
+    if (!session) {
+      router.replace('/');
+      throw new Error('Your session has expired. Sign in again to continue.');
+    }
+
+    try {
+      const updatedUser = await updateAdminUserRole(session.token, userId, role);
+      setUsers((currentUsers) =>
+        currentUsers.map((user) => (user.id === updatedUser.id ? updatedUser : user)),
+      );
+    } catch (updateError) {
+      if (updateError instanceof AuthApiError && updateError.status === 401) {
+        try {
+          await clearAuthSession();
+          router.replace('/');
+        } catch (clearError) {
+          throw new Error(
+            clearError instanceof Error
+              ? clearError.message
+              : 'Unable to clear the expired session.',
+          );
+        }
+      }
+      throw updateError;
+    }
+  };
+
   const directoryRole =
     view !== 'dashboard' && view !== 'module' ? view : null;
   const selectedModule = view === 'module' ? getAdminModule(moduleId) : undefined;
@@ -167,6 +265,11 @@ export function AdminScreen({
         onSignOut={handleSignOut}
         view={view}
         visible={isNavigationOpen}
+      />
+      <AdminUserRoleEditor
+        onClose={() => setEditingUser(null)}
+        onSave={handleUpdateUserRole}
+        user={editingUser}
       />
       <View style={styles.headerContainer}>
         <View style={styles.topBar}>
@@ -224,7 +327,46 @@ export function AdminScreen({
                 </View>
               )}
 
-              {!error && directoryRole ? (
+              {!error && directoryRole === 'user' && (
+                <View style={styles.managementTabs}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: userManagementTab === 'users' }}
+                    onPress={() => setUserManagementTab('users')}
+                    style={[
+                      styles.managementTab,
+                      userManagementTab === 'users' && styles.managementTabSelected,
+                    ]}>
+                    <Text
+                      style={[
+                        styles.managementTabLabel,
+                        userManagementTab === 'users' && styles.managementTabLabelSelected,
+                      ]}>
+                      Users
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: userManagementTab === 'roles' }}
+                    onPress={() => setUserManagementTab('roles')}
+                    style={[
+                      styles.managementTab,
+                      userManagementTab === 'roles' && styles.managementTabSelected,
+                    ]}>
+                    <Text
+                      style={[
+                        styles.managementTabLabel,
+                        userManagementTab === 'roles' && styles.managementTabLabelSelected,
+                      ]}>
+                      Roles & permissions
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
+
+              {!error &&
+              directoryRole &&
+              (directoryRole !== 'user' || userManagementTab === 'users') ? (
                 <View style={styles.directory}>
                   <View style={styles.directoryHeading}>
                     <Text style={styles.sectionTitle}>Directory</Text>
@@ -272,13 +414,32 @@ export function AdminScreen({
                               {user.email ?? user.phone}
                             </Text>
                           </View>
-                          <Text style={styles.roleBadge}>{roleLabel(user.role)}</Text>
+                          {directoryRole === 'user' ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Change ${user.fullName}'s role`}
+                              onPress={() => setEditingUser(user)}
+                              style={styles.roleBadgeButton}>
+                              <Text style={styles.roleBadgeButtonLabel}>{roleLabel(user.role)}</Text>
+                              <MaterialDesignIcons color={colors.blue} name="chevron-down" size={16} />
+                            </Pressable>
+                          ) : (
+                            <Text style={styles.roleBadge}>{roleLabel(user.role)}</Text>
+                          )}
                         </View>
                       ))}
                     </View>
                   )}
                 </View>
               ) : null}
+
+              {!error && directoryRole === 'user' && userManagementTab === 'roles' && (
+                <AdminRoleManagement
+                  onSave={handleSaveRolePermissions}
+                  permissions={permissions}
+                  roles={roles}
+                />
+              )}
 
               {!error && view === 'module' && (
                 <View style={styles.modulePlaceholder}>
@@ -307,30 +468,33 @@ export function AdminScreen({
               )}
 
               {!error && view === 'dashboard' && (
-                <View style={styles.directoryCards}>
-                  {adminModules.map((item) => {
-                    return (
-                      <Pressable
-                        accessibilityRole="button"
-                        key={item.id}
-                        onPress={() => openModule(item)}
-                        style={({ pressed }) => [styles.directoryCard, pressed && styles.pressed]}>
-                        <View style={styles.cardIcon}>
-                          <MaterialDesignIcons
-                            color={colors.blue}
-                            name={item.icon}
-                            size={24}
-                          />
-                        </View>
-                        <View style={styles.cardCopy}>
-                          <Text style={styles.cardTitle}>{item.title}</Text>
-                          <Text style={styles.cardDescription}>{item.description}</Text>
-                        </View>
-                        <Text style={styles.cardArrow}>›</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <>
+                  {analytics && <AdminAnalyticsPanel analytics={analytics} />}
+                  <View style={styles.directoryCards}>
+                    {adminModules.map((item) => {
+                      return (
+                        <Pressable
+                          accessibilityRole="button"
+                          key={item.id}
+                          onPress={() => openModule(item)}
+                          style={({ pressed }) => [styles.directoryCard, pressed && styles.pressed]}>
+                          <View style={styles.cardIcon}>
+                            <MaterialDesignIcons
+                              color={colors.blue}
+                              name={item.icon}
+                              size={24}
+                            />
+                          </View>
+                          <View style={styles.cardCopy}>
+                            <Text style={styles.cardTitle}>{item.title}</Text>
+                            <Text style={styles.cardDescription}>{item.description}</Text>
+                          </View>
+                          <Text style={styles.cardArrow}>›</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </>
               )}
             </>
           )}
@@ -521,6 +685,35 @@ const styles = StyleSheet.create({
   directory: {
     gap: 14,
   },
+  managementTabs: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 18,
+    padding: 4,
+    borderRadius: 14,
+    backgroundColor: '#E9EDF5',
+  },
+  managementTab: {
+    minHeight: 40,
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    borderRadius: 11,
+  },
+  managementTabSelected: {
+    backgroundColor: colors.white,
+  },
+  managementTabLabel: {
+    color: colors.muted,
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  managementTabLabelSelected: {
+    color: colors.blue,
+    fontWeight: '700',
+  },
   directoryHeading: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -588,6 +781,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 6,
     borderRadius: 10,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  roleBadgeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    overflow: 'hidden',
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: '#EAF0FC',
+  },
+  roleBadgeButtonLabel: {
+    color: colors.blue,
     fontSize: 11,
     fontWeight: '700',
   },
