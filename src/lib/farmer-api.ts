@@ -24,7 +24,11 @@ export type FarmerRecord = {
   profilePhotoPublicId: string;
   cooperativeName: string;
   createdAt: string;
+  verificationStatus: FarmerVerificationStatus;
+  rejectionReason: string | null;
 };
+
+export type FarmerVerificationStatus = 'pending' | 'verified' | 'rejected';
 
 export type CreateFarmerInput = {
   fullName: string;
@@ -39,6 +43,10 @@ export type CreateFarmerInput = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFarmerVerificationStatus(value: unknown): value is FarmerVerificationStatus {
+  return value === 'pending' || value === 'verified' || value === 'rejected';
 }
 
 function getApiUrl() {
@@ -122,7 +130,9 @@ function parseFarmer(value: unknown): FarmerRecord {
     typeof value.profilePhotoUrl !== 'string' ||
     typeof value.profilePhotoPublicId !== 'string' ||
     typeof value.cooperativeName !== 'string' ||
-    typeof value.createdAt !== 'string'
+    typeof value.createdAt !== 'string' ||
+    !isFarmerVerificationStatus(value.verificationStatus) ||
+    !(typeof value.rejectionReason === 'string' || value.rejectionReason === null)
   ) {
     throw new Error('The server returned an invalid farmer record.');
   }
@@ -139,6 +149,8 @@ function parseFarmer(value: unknown): FarmerRecord {
     profilePhotoPublicId: value.profilePhotoPublicId,
     cooperativeName: value.cooperativeName,
     createdAt: value.createdAt,
+    verificationStatus: value.verificationStatus,
+    rejectionReason: value.rejectionReason,
   };
 }
 
@@ -186,6 +198,22 @@ export async function createFarmer(
   });
   if (!isRecord(payload) || !isRecord(payload.farmer)) {
     throw new Error('The server returned an invalid farmer creation response.');
+  }
+  return parseFarmer(payload.farmer);
+}
+
+export async function updateFarmerVerification(
+  token: string,
+  farmerId: string,
+  status: Exclude<FarmerVerificationStatus, 'pending'>,
+  rejectionReason?: string,
+): Promise<FarmerRecord> {
+  const payload = await requestFarmerJson(token, `/api/farmers/${encodeURIComponent(farmerId)}/review`, {
+    method: 'PUT',
+    body: JSON.stringify({ status, rejectionReason }),
+  });
+  if (!isRecord(payload) || !isRecord(payload.farmer)) {
+    throw new Error('The server returned an invalid farmer review response.');
   }
   return parseFarmer(payload.farmer);
 }

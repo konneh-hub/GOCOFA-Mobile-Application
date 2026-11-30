@@ -1,5 +1,6 @@
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const phonePattern = /^\+232\d{8}$/;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class ValidationError extends Error {}
 
@@ -157,6 +158,27 @@ export function parseFarmerInput(value, cloudName) {
     profilePhotoUrl,
     profilePhotoPublicId,
   };
+}
+
+export function parseFarmerReviewInput(value) {
+  const body = requireRecord(value);
+  if (body.status === 'verified') {
+    return { status: 'verified', rejectionReason: null };
+  }
+  if (body.status !== 'rejected') {
+    throw new ValidationError('Status must be verified or rejected.');
+  }
+
+  const rejectionReason =
+    typeof body.rejectionReason === 'string' ? body.rejectionReason.trim() : '';
+  if (rejectionReason.length === 0 || rejectionReason.length > 1000) {
+    throw new ValidationError('Provide a rejection reason between 1 and 1000 characters.');
+  }
+  return { status: 'rejected', rejectionReason };
+}
+
+export function isValidUuid(value) {
+  return typeof value === 'string' && uuidPattern.test(value);
 }
 
 export function parseLoginInput(value) {

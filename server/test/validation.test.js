@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   parseFarmerInput,
+  parseFarmerReviewInput,
   parseLoginInput,
   parseSignupInput,
   ValidationError,
@@ -104,5 +105,28 @@ test('farmer registration rejects invalid phone, chiefdom ids, and external phot
   assert.throws(
     () => parseFarmerInput({ ...validInput, profilePhotoUrl: 'https://example.com/photo.jpg' }, 'test-cloud'),
     /valid profile photo/,
+  );
+});
+
+test('farmer review accepts verification and requires a bounded rejection reason', () => {
+  assert.deepEqual(parseFarmerReviewInput({ status: 'verified' }), {
+    status: 'verified',
+    rejectionReason: null,
+  });
+  assert.deepEqual(
+    parseFarmerReviewInput({ status: 'rejected', rejectionReason: '  Check the location.  ' }),
+    { status: 'rejected', rejectionReason: 'Check the location.' },
+  );
+  assert.throws(
+    () => parseFarmerReviewInput({ status: 'pending' }),
+    /verified or rejected/,
+  );
+  assert.throws(
+    () => parseFarmerReviewInput({ status: 'rejected', rejectionReason: '  ' }),
+    /rejection reason/,
+  );
+  assert.throws(
+    () => parseFarmerReviewInput({ status: 'rejected', rejectionReason: 'x'.repeat(1001) }),
+    /rejection reason/,
   );
 });

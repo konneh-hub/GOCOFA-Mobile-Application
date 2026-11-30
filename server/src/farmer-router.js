@@ -1,8 +1,13 @@
 import { Router } from 'express';
 
 import { config } from './config.js';
-import { requireAuth, requirePermission } from './middleware/auth.js';
-import { parseFarmerInput, ValidationError } from './validation.js';
+import { requireAdmin, requireAuth, requirePermission } from './middleware/auth.js';
+import {
+  isValidUuid,
+  parseFarmerInput,
+  parseFarmerReviewInput,
+  ValidationError,
+} from './validation.js';
 
 const router = Router();
 const moduleResource = 'module_farmer_management';
@@ -52,7 +57,26 @@ router.get('/', requirePermission(moduleResource, 'read'), async (request, respo
     `SELECT farmers.id, farmers.full_name, farmers.phone_number,
             farmers.community, farmers.profile_photo_url,
             farmers.profile_photo_public_id, farmers.cooperative_name,
-            farmers.created_at, provinces.id AS province_id,
+            farmers.created_at, farmers.verification_status,
+            CASE WHEN EXISTS (
+              SELECT 1
+              FROM users AS viewer
+              JOIN roles AS viewer_role ON viewer_role.id = viewer.role_id
+              WHERE viewer.id = $1
+                AND (
+                  viewer_role.name = 'admin'
+                  OR EXISTS (
+                    SELECT 1
+                    FROM role_permissions AS viewer_role_permission
+                    JOIN permissions AS viewer_permission
+                      ON viewer_permission.id = viewer_role_permission.permission_id
+                    WHERE viewer_role_permission.role_id = viewer_role.id
+                      AND viewer_permission.resource = 'module_farmer_management'
+                      AND viewer_permission.action = 'create'
+                  )
+                )
+            ) THEN farmers.rejection_reason ELSE NULL END AS rejection_reason,
+            provinces.id AS province_id,
             provinces.name AS province_name, chiefdoms.id AS chiefdom_id,
             chiefdoms.name AS chiefdom_name
      FROM farmers
@@ -62,8 +86,50 @@ router.get('/', requirePermission(moduleResource, 'read'), async (request, respo
       AND chiefdoms.province_id = farmers.province_id
      ORDER BY farmers.created_at DESC
      LIMIT 200`,
+    [request.auth.userId],
   );
   return response.json({ farmers: result.rows.map(toFarmerResponse) });
+});
+
+router.put('/:farmerId/review', requireAdmin, async (request, response) => {
+  if (!isValidUuid(request.params.farmerId)) {
+    return response.status(400).json({ error: 'farmerId must be a valid UUID.' });
+  }
+
+  let input;
+  try {
+    input = parseFarmerReviewInput(request.body);
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return response.status(400).json({ error: error.message });
+    }
+    throw error;
+  }
+
+  const result = await request.app.locals.pool.query(
+    `WITH updated AS (
+       UPDATE farmers
+       SET verification_status = $2,
+           rejection_reason = $3,
+           reviewed_by = $4,
+           reviewed_at = NOW()
+       WHERE id = $1
+       RETURNING id, full_name, phone_number, province_id, chiefdom_id, community,
+                 profile_photo_url, profile_photo_public_id, cooperative_name,
+                 created_at, verification_status, rejection_reason
+     )
+     SELECT updated.*, provinces.name AS province_name, chiefdoms.name AS chiefdom_name
+     FROM updated
+     JOIN provinces ON provinces.id = updated.province_id
+     JOIN chiefdoms
+       ON chiefdoms.id = updated.chiefdom_id
+      AND chiefdoms.province_id = updated.province_id`,
+    [request.params.farmerId, input.status, input.rejectionReason, request.auth.userId],
+  );
+  if (result.rowCount === 0) {
+    return response.status(404).json({ error: 'Farmer not found.' });
+  }
+  return response.json({ farmer: toFarmerResponse(result.rows[0]) });
 });
 
 router.post('/', requirePermission(moduleResource, 'create'), async (request, response) => {
@@ -92,7 +158,8 @@ router.post('/', requirePermission(moduleResource, 'create'), async (request, re
        SELECT $1, $2, selected.province_id, selected.chiefdom_id, $5, $6, $7, $8, $9
        FROM selected
        RETURNING id, full_name, phone_number, province_id, chiefdom_id, community,
-                 profile_photo_url, profile_photo_public_id, cooperative_name, created_at
+                 profile_photo_url, profile_photo_public_id, cooperative_name,
+                 created_at, verification_status, rejection_reason
      )
      SELECT inserted.*, provinces.name AS province_name, chiefdoms.name AS chiefdom_name
      FROM inserted
@@ -136,6 +203,8 @@ function toFarmerResponse(farmer) {
     profilePhotoPublicId: farmer.profile_photo_public_id,
     cooperativeName: farmer.cooperative_name,
     createdAt: farmer.created_at,
+    verificationStatus: farmer.verification_status,
+    rejectionReason: farmer.rejection_reason,
   };
 }
 

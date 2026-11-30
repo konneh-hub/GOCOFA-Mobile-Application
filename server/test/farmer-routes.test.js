@@ -13,6 +13,7 @@ const { createApp } = await import('../src/app.js');
 const readerId = '00000000-0000-4000-8000-000000000021';
 const creatorId = '00000000-0000-4000-8000-000000000022';
 const deniedId = '00000000-0000-4000-8000-000000000023';
+const adminId = '00000000-0000-4000-8000-000000000024';
 const provinceRows = [
   { id: 1, name: 'Eastern Province' },
   { id: 2, name: 'Northern Province' },
@@ -29,11 +30,17 @@ function createMemoryPool() {
     [creatorId, new Set(['read', 'create'])],
     [deniedId, new Set()],
   ]);
+  const roles = new Map([[adminId, 'admin']]);
   const farmers = [];
   return {
     async query(sql, values = []) {
       if (sql.includes('permissions.resource = $2')) {
-        const allowed = permissions.get(values[0])?.has(values[2]) ?? false;
+        const allowed =
+          roles.get(values[0]) === 'admin' || permissions.get(values[0])?.has(values[2]) || false;
+        return { rowCount: allowed ? 1 : 0, rows: allowed ? [{}] : [] };
+      }
+      if (sql.includes("roles.name = 'admin'")) {
+        const allowed = roles.get(values[0]) === 'admin';
         return { rowCount: allowed ? 1 : 0, rows: allowed ? [{}] : [] };
       }
       if (sql.includes('SELECT id, name FROM provinces')) {
@@ -63,12 +70,41 @@ function createMemoryPool() {
           profile_photo_public_id: publicId,
           cooperative_name: cooperativeName,
           created_at: '2026-01-01T00:00:00.000Z',
+          verification_status: 'pending',
+          rejection_reason: null,
+          reviewed_by: null,
+          reviewed_at: null,
         };
         farmers.unshift(farmer);
         return { rowCount: 1, rows: [farmer] };
       }
+      if (sql.includes('UPDATE farmers')) {
+        const [farmerId, verificationStatus, rejectionReason, reviewedBy] = values;
+        const farmer = farmers.find((item) => item.id === farmerId);
+        if (!farmer) return { rowCount: 0, rows: [] };
+        farmer.verification_status = verificationStatus;
+        farmer.rejection_reason = rejectionReason;
+        farmer.reviewed_by = reviewedBy;
+        farmer.reviewed_at = '2026-01-02T00:00:00.000Z';
+        const province = provinceRows.find((item) => item.id === farmer.province_id);
+        const chiefdom = chiefdomRows.find((item) => item.id === farmer.chiefdom_id);
+        return {
+          rowCount: 1,
+          rows: [{ ...farmer, province_name: province.name, chiefdom_name: chiefdom.name }],
+        };
+      }
       if (sql.includes('FROM farmers')) {
-        return { rowCount: farmers.length, rows: farmers };
+        const canSeeReason =
+          roles.get(values[0]) === 'admin' || permissions.get(values[0])?.has('create') || false;
+        return {
+          rowCount: farmers.length,
+          rows: farmers.map((farmer) => ({
+            ...farmer,
+            province_name: provinceRows.find((item) => item.id === farmer.province_id).name,
+            chiefdom_name: chiefdomRows.find((item) => item.id === farmer.chiefdom_id).name,
+            rejection_reason: canSeeReason ? farmer.rejection_reason : null,
+          })),
+        };
       }
       throw new Error('Unexpected query in farmer test database.');
     },
@@ -169,7 +205,82 @@ test('farmer creation validates province-chiefdom membership and saves authorize
     profilePhotoPublicId: 'farmer',
     cooperativeName: 'Cocoa Co-op',
     createdAt: '2026-01-01T00:00:00.000Z',
+    verificationStatus: 'pending',
+    rejectionReason: null,
   });
+});
+
+test('only admins can review farmers and rejection reasons follow create/read access', async (context) => {
+  const { baseUrl } = await startServer(context);
+  const creatorHeaders = {
+    Authorization: `Bearer ${tokenFor(creatorId)}`,
+    'Content-Type': 'application/json',
+  };
+  const adminHeaders = {
+    Authorization: `Bearer ${tokenFor(adminId)}`,
+    'Content-Type': 'application/json',
+  };
+  const farmerResponse = await fetch(`${baseUrl}/api/farmers`, {
+    method: 'POST',
+    headers: creatorHeaders,
+    body: JSON.stringify(validFarmer),
+  });
+  const { farmer } = await farmerResponse.json();
+  assert.equal(farmer.verificationStatus, 'pending');
+
+  const deniedReview = await fetch(`${baseUrl}/api/farmers/${farmer.id}/review`, {
+    method: 'PUT',
+    headers: creatorHeaders,
+    body: JSON.stringify({ status: 'verified' }),
+  });
+  assert.equal(deniedReview.status, 403);
+
+  const missingReason = await fetch(`${baseUrl}/api/farmers/${farmer.id}/review`, {
+    method: 'PUT',
+    headers: adminHeaders,
+    body: JSON.stringify({ status: 'rejected', rejectionReason: '  ' }),
+  });
+  assert.equal(missingReason.status, 400);
+
+  const verified = await fetch(`${baseUrl}/api/farmers/${farmer.id}/review`, {
+    method: 'PUT',
+    headers: adminHeaders,
+    body: JSON.stringify({ status: 'verified' }),
+  });
+  assert.equal(verified.status, 200);
+  assert.equal((await verified.json()).farmer.verificationStatus, 'verified');
+
+  const rejected = await fetch(`${baseUrl}/api/farmers/${farmer.id}/review`, {
+    method: 'PUT',
+    headers: adminHeaders,
+    body: JSON.stringify({ status: 'rejected', rejectionReason: '  Confirm the farm location. ' }),
+  });
+  assert.equal(rejected.status, 200);
+  assert.equal((await rejected.json()).farmer.rejectionReason, 'Confirm the farm location.');
+
+  const readerList = await fetch(`${baseUrl}/api/farmers`, {
+    headers: { Authorization: `Bearer ${tokenFor(readerId)}` },
+  });
+  const readerFarmer = (await readerList.json()).farmers[0];
+  assert.equal(readerFarmer.verificationStatus, 'rejected');
+  assert.equal(readerFarmer.rejectionReason, null);
+
+  const creatorList = await fetch(`${baseUrl}/api/farmers`, {
+    headers: { Authorization: `Bearer ${tokenFor(creatorId)}` },
+  });
+  assert.equal((await creatorList.json()).farmers[0].rejectionReason, 'Confirm the farm location.');
+
+  const adminList = await fetch(`${baseUrl}/api/farmers`, {
+    headers: { Authorization: `Bearer ${tokenFor(adminId)}` },
+  });
+  assert.equal((await adminList.json()).farmers[0].rejectionReason, 'Confirm the farm location.');
+
+  const reverified = await fetch(`${baseUrl}/api/farmers/${farmer.id}/review`, {
+    method: 'PUT',
+    headers: adminHeaders,
+    body: JSON.stringify({ status: 'verified' }),
+  });
+  assert.equal((await reverified.json()).farmer.rejectionReason, null);
 });
 
 test('image uploads require farmer create permission and an image file', async (context) => {

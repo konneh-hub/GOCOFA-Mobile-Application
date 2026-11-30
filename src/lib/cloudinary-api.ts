@@ -1,4 +1,6 @@
 import type { ImagePickerAsset } from 'expo-image-picker';
+import { fetch } from 'expo/fetch';
+import { File } from 'expo-file-system';
 
 import { AuthApiError } from './auth-api';
 
@@ -8,16 +10,6 @@ export type CloudinaryImage = {
   width: number;
   height: number;
   format: string;
-};
-
-type ReactNativeFilePart = {
-  uri: string;
-  name: string;
-  type: string;
-};
-
-type ReactNativeFormData = FormData & {
-  append(name: string, value: ReactNativeFilePart): void;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -39,13 +31,8 @@ export async function uploadImage(
   const apiUrl = getApiUrl();
   const mimeType = asset.mimeType ?? 'image/jpeg';
   const name = asset.fileName ?? `gocofa-${Date.now()}.${mimeType.split('/')[1] ?? 'jpg'}`;
-  const formData = new FormData() as ReactNativeFormData;
-
-  if (asset.file) {
-    formData.append('file', asset.file);
-  } else {
-    formData.append('file', { uri: asset.uri, name, type: mimeType });
-  }
+  const formData = new FormData();
+  formData.append('file', asset.file ?? new File(asset.uri), name);
   let response: Response;
   try {
     response = await fetch(`${apiUrl}/api/media/upload`, {
@@ -56,7 +43,7 @@ export async function uploadImage(
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `Cannot reach the Gocofa API at ${apiUrl}.${reason ? ` ${reason}` : ' Unknown network error.'}`,
+      `The image upload request to the Gocofa API at ${apiUrl} failed${reason ? `: ${reason}` : '.'}`,
     );
   }
 

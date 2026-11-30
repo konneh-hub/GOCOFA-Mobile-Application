@@ -19,6 +19,7 @@ import {
   getFarmerChiefdoms,
   getFarmerProvinces,
   getFarmers,
+  updateFarmerVerification,
 } from '@/lib/farmer-api';
 import type { FarmerChiefdom, FarmerProvince, FarmerRecord } from '@/lib/farmer-api';
 
@@ -36,6 +37,7 @@ const colors = {
 type FarmerManagementScreenProps = {
   token: string;
   canCreate: boolean;
+  isAdmin: boolean;
 };
 
 type Option = {
@@ -43,7 +45,11 @@ type Option = {
   label: string;
 };
 
-export function FarmerManagementScreen({ token, canCreate }: FarmerManagementScreenProps) {
+export function FarmerManagementScreen({
+  token,
+  canCreate,
+  isAdmin,
+}: FarmerManagementScreenProps) {
   const [provinces, setProvinces] = useState<FarmerProvince[]>([]);
   const [chiefdomData, setChiefdomData] = useState<{
     provinceId: number;
@@ -59,6 +65,12 @@ export function FarmerManagementScreen({ token, canCreate }: FarmerManagementScr
   const [profilePhoto, setProfilePhoto] = useState<CloudinaryImage | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [submittedFarmer, setSubmittedFarmer] = useState<FarmerRecord | null>(null);
+  const [isRegistrationModalOpen, setIsRegistrationModalOpen] = useState(false);
+  const [farmerToReject, setFarmerToReject] = useState<FarmerRecord | null>(null);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [verifyingFarmerId, setVerifyingFarmerId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadingChiefdomProvinceId, setLoadingChiefdomProvinceId] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -206,7 +218,9 @@ export function FarmerManagementScreen({ token, canCreate }: FarmerManagementScr
       setSubmittedFarmer(farmer);
       setReviewing(false);
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Unable to register farmer.');
+      setFormError(
+        submitError instanceof Error ? submitError.message : 'Unable to register farmer.',
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -231,6 +245,73 @@ export function FarmerManagementScreen({ token, canCreate }: FarmerManagementScr
     setProvinceId(defaultProvince?.id ?? null);
   };
 
+  const openRegistrationModal = () => {
+    registerAnother();
+    setIsRegistrationModalOpen(true);
+  };
+
+  const closeRegistrationModal = () => {
+    if (isSubmitting) return;
+    setIsRegistrationModalOpen(false);
+    setReviewing(false);
+    setSubmittedFarmer(null);
+    setFormError(null);
+  };
+
+  const verifyFarmer = async (farmerId: string) => {
+    setVerifyingFarmerId(farmerId);
+    setError(null);
+    try {
+      const farmer = await updateFarmerVerification(token, farmerId, 'verified');
+      setFarmers((current) => current.map((item) => item.id === farmer.id ? farmer : item));
+    } catch (reviewFailure) {
+      setError(reviewFailure instanceof Error ? reviewFailure.message : 'Unable to verify farmer.');
+    } finally {
+      setVerifyingFarmerId(null);
+    }
+  };
+
+  const openRejectionModal = (farmer: FarmerRecord) => {
+    setFarmerToReject(farmer);
+    setRejectionReason('');
+    setReviewError(null);
+  };
+
+  const closeRejectionModal = () => {
+    if (isSubmittingReview) return;
+    setFarmerToReject(null);
+    setRejectionReason('');
+    setReviewError(null);
+  };
+
+  const rejectFarmer = async () => {
+    if (!farmerToReject) return;
+    const reason = rejectionReason.trim();
+    if (!reason) {
+      setReviewError('Enter a reason for rejecting this farmer.');
+      return;
+    }
+
+    setIsSubmittingReview(true);
+    setReviewError(null);
+    try {
+      const farmer = await updateFarmerVerification(
+        token,
+        farmerToReject.id,
+        'rejected',
+        reason,
+      );
+      setFarmers((current) => current.map((item) => item.id === farmer.id ? farmer : item));
+      setFarmerToReject(null);
+      setRejectionReason('');
+      setReviewError(null);
+    } catch (reviewFailure) {
+      setReviewError(reviewFailure instanceof Error ? reviewFailure.message : 'Unable to reject farmer.');
+    } finally {
+      setIsSubmittingReview(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <View style={styles.loading}>
@@ -253,186 +334,12 @@ export function FarmerManagementScreen({ token, canCreate }: FarmerManagementScr
         </View>
       )}
 
-      {submittedFarmer ? (
-        <View style={styles.successCard}>
-          <View style={styles.successIcon}>
-            <MaterialDesignIcons color={colors.green} name="check" size={28} />
-          </View>
-          <Text style={styles.successTitle}>Farmer registered</Text>
-          <Text style={styles.successText}>
-            {submittedFarmer.fullName} has been saved to the farmer directory.
-          </Text>
-          <Pressable accessibilityRole="button" onPress={registerAnother} style={styles.primaryButton}>
-            <Text style={styles.primaryButtonLabel}>Register another farmer</Text>
-          </Pressable>
-        </View>
-      ) : !canCreate ? (
+      {!canCreate && (
         <View style={styles.readOnlyNotice}>
           <MaterialDesignIcons color={colors.blue} name="eye-outline" size={20} />
           <Text style={styles.readOnlyText}>
             You have permission to view farmer records, but not to register them.
           </Text>
-        </View>
-      ) : reviewing ? (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Review registration</Text>
-          <Text style={styles.sectionDescription}>
-            Verify the details below before submitting this farmer to the database.
-          </Text>
-          <View style={styles.reviewCard}>
-            <View style={styles.reviewHeader}>
-              <Image
-                accessibilityLabel="Gocofa logo"
-                resizeMode="contain"
-                source={require('../../../assets/images/GOCOFA.png')}
-                style={styles.logo}
-              />
-              <View style={styles.reviewBrandText}>
-                <Text style={styles.reviewBrand}>GOCOFA</Text>
-                <Text style={styles.reviewSubtitle}>FARMER REGISTRATION</Text>
-              </View>
-            </View>
-            <View style={styles.reviewDivider} />
-            {profilePhoto && (
-              <Image
-                accessibilityLabel={`${fullName} profile photo`}
-                source={{ uri: profilePhoto.secureUrl }}
-                style={styles.reviewPhoto}
-              />
-            )}
-            <InfoRow label="Full name" value={fullName.trim()} />
-            <InfoRow label="Contact phone" value={phoneNumber.trim()} />
-            <InfoRow label="Province" value={selectedProvince?.name ?? ''} />
-            <InfoRow label="Chiefdom" value={selectedChiefdom?.name ?? ''} />
-            <InfoRow label="Community" value={community.trim()} />
-            <InfoRow label="Cooperative" value={cooperativeName.trim()} />
-            <View style={styles.reviewStamp}>
-              <Text style={styles.reviewStampText}>VERIFY BEFORE SUBMITTING</Text>
-            </View>
-          </View>
-          <View style={styles.buttonRow}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setReviewing(false)}
-              style={styles.secondaryButton}>
-              <Text style={styles.secondaryButtonLabel}>Edit details</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              disabled={isSubmitting}
-              onPress={() => void submitFarmer()}
-              style={[styles.primaryButton, styles.reviewSubmitButton, isSubmitting && styles.disabledButton]}>
-              {isSubmitting ? (
-                <ActivityIndicator color={colors.white} />
-              ) : (
-                <Text style={styles.primaryButtonLabel}>Submit registration</Text>
-              )}
-            </Pressable>
-          </View>
-        </View>
-      ) : (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Register a farmer</Text>
-          <Text style={styles.sectionDescription}>
-            Enter the farmer’s details, then review the branded registration before saving.
-          </Text>
-
-          <View style={styles.field}>
-            <Text style={styles.label}>Full name</Text>
-            <TextInput
-              autoCapitalize="words"
-              maxLength={120}
-              onChangeText={setFullName}
-              placeholder="Farmer’s full name"
-              placeholderTextColor={colors.muted}
-              style={styles.input}
-              value={fullName}
-            />
-          </View>
-
-          <View style={styles.field}>
-            <Text style={styles.label}>Contact phone number</Text>
-            <TextInput
-              keyboardType="phone-pad"
-              maxLength={12}
-              onChangeText={setPhoneNumber}
-              placeholder="+23276123456"
-              placeholderTextColor={colors.muted}
-              style={styles.input}
-              value={phoneNumber}
-            />
-            <Text style={styles.hint}>Use the +232 country code followed by 8 digits.</Text>
-          </View>
-
-          <SelectField
-            disabled={provinces.length === 0}
-            label="Province"
-            onSelect={(value) => {
-              if (value !== provinceId) setLoadingChiefdomProvinceId(value);
-              else return;
-              setProvinceId(value);
-              setChiefdomId(null);
-              setFormError(null);
-            }}
-            options={provinces.map((province) => ({ value: province.id, label: province.name }))}
-            placeholder="Select province"
-            value={provinceId}
-          />
-
-          <SelectField
-            disabled={provinceId === null || isLoadingChiefdoms || chiefdoms.length === 0}
-            label="Chiefdom"
-            loading={isLoadingChiefdoms}
-            onSelect={(value) => {
-              setChiefdomId(value);
-              setFormError(null);
-            }}
-            options={chiefdoms.map((chiefdom) => ({ value: chiefdom.id, label: chiefdom.name }))}
-            placeholder={provinceId === null ? 'Select a province first' : 'Select chiefdom'}
-            value={chiefdomId}
-          />
-
-          <View style={styles.field}>
-            <Text style={styles.label}>Community</Text>
-            <TextInput
-              autoCapitalize="words"
-              maxLength={160}
-              onChangeText={setCommunity}
-              placeholder="Enter community"
-              placeholderTextColor={colors.muted}
-              style={styles.input}
-              value={community}
-            />
-          </View>
-
-          <View style={styles.field}>
-            <Text style={styles.label}>Cooperative</Text>
-            <TextInput
-              autoCapitalize="words"
-              maxLength={160}
-              onChangeText={setCooperativeName}
-              placeholder="Enter cooperative name"
-              placeholderTextColor={colors.muted}
-              style={styles.input}
-              value={cooperativeName}
-            />
-          </View>
-
-          <View style={styles.field}>
-            <Text style={styles.label}>Profile photo</Text>
-            <Text style={styles.hint}>Take a new photo or upload an existing image.</Text>
-            <CloudinaryImageUploader
-              imageUrl={profilePhoto?.secureUrl}
-              label="Upload photo"
-              onUploaded={setProfilePhoto}
-              token={token}
-            />
-          </View>
-
-          {formError && <Text accessibilityLiveRegion="polite" style={styles.formError}>{formError}</Text>}
-          <Pressable accessibilityRole="button" onPress={openReview} style={styles.primaryButton}>
-            <Text style={styles.primaryButtonLabel}>Review registration</Text>
-          </Pressable>
         </View>
       )}
 
@@ -442,18 +349,29 @@ export function FarmerManagementScreen({ token, canCreate }: FarmerManagementScr
             <Text style={styles.sectionTitle}>Registered farmers</Text>
             <Text style={styles.sectionDescription}>{farmers.length} farmer records</Text>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Refresh farmer list"
-            disabled={isRefreshing}
-            onPress={() => void refreshFarmers()}
-            style={styles.refreshButton}>
-            {isRefreshing ? (
-              <ActivityIndicator color={colors.blue} />
-            ) : (
-              <MaterialDesignIcons color={colors.blue} name="refresh" size={20} />
+          <View style={styles.directoryActions}>
+            {canCreate && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={openRegistrationModal}
+                style={styles.addButton}>
+                <MaterialDesignIcons color={colors.white} name="plus" size={18} />
+                <Text style={styles.addButtonLabel}>Add farmer</Text>
+              </Pressable>
             )}
-          </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Refresh farmer list"
+              disabled={isRefreshing}
+              onPress={() => void refreshFarmers()}
+              style={styles.refreshButton}>
+              {isRefreshing ? (
+                <ActivityIndicator color={colors.blue} />
+              ) : (
+                <MaterialDesignIcons color={colors.blue} name="refresh" size={20} />
+              )}
+            </Pressable>
+          </View>
         </View>
         {farmers.length === 0 ? (
           <View style={styles.emptyState}>
@@ -471,12 +389,331 @@ export function FarmerManagementScreen({ token, canCreate }: FarmerManagementScr
                   <Text numberOfLines={1} style={styles.farmerMeta}>
                     {farmer.chiefdomName}, {farmer.provinceName}
                   </Text>
+                  <View
+                    style={[
+                      styles.statusBadge,
+                      farmer.verificationStatus === 'verified'
+                        ? styles.verifiedBadge
+                        : farmer.verificationStatus === 'rejected'
+                          ? styles.rejectedBadge
+                          : styles.pendingBadge,
+                    ]}>
+                    <Text
+                      style={[
+                        styles.statusLabel,
+                        farmer.verificationStatus === 'verified' && styles.verifiedLabel,
+                      ]}>
+                      {farmer.verificationStatus === 'verified'
+                        ? 'Verified Cocoa Farmer'
+                        : farmer.verificationStatus === 'rejected'
+                          ? 'Rejected'
+                          : 'Pending verification'}
+                    </Text>
+                  </View>
+                  {farmer.verificationStatus === 'rejected' && farmer.rejectionReason && (
+                    <Text style={styles.rejectionReason}>
+                      Rejection reason: {farmer.rejectionReason}
+                    </Text>
+                  )}
+                  {isAdmin && farmer.verificationStatus === 'pending' && (
+                    <View style={styles.reviewActions}>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={verifyingFarmerId !== null}
+                        onPress={() => void verifyFarmer(farmer.id)}
+                        style={[styles.verifyButton, verifyingFarmerId !== null && styles.disabledButton]}>
+                        {verifyingFarmerId === farmer.id ? (
+                          <ActivityIndicator color={colors.white} size="small" />
+                        ) : (
+                          <Text style={styles.reviewActionLabel}>Verify</Text>
+                        )}
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={verifyingFarmerId !== null}
+                        onPress={() => openRejectionModal(farmer)}
+                        style={[styles.rejectButton, verifyingFarmerId !== null && styles.disabledButton]}>
+                        <Text style={styles.rejectButtonLabel}>Reject</Text>
+                      </Pressable>
+                    </View>
+                  )}
                 </View>
               </View>
             ))}
           </View>
         )}
       </View>
+
+      <Modal
+        animationType="slide"
+        onRequestClose={closeRegistrationModal}
+        transparent
+        visible={isRegistrationModalOpen}>
+        <View style={styles.registrationModalBackdrop}>
+          <View style={styles.registrationModal}>
+            <View style={styles.registrationModalHeader}>
+              <Text style={styles.registrationModalTitle}>
+                {submittedFarmer ? 'Registration submitted' : reviewing ? 'Review registration' : 'Add farmer'}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close registration"
+                disabled={isSubmitting}
+                onPress={closeRegistrationModal}
+                style={styles.modalCloseButton}>
+                <MaterialDesignIcons color={colors.dark} name="close" size={22} />
+              </Pressable>
+            </View>
+            <ScrollView
+              contentContainerStyle={styles.registrationModalContent}
+              keyboardShouldPersistTaps="handled">
+              {submittedFarmer ? (
+                <View style={styles.successCard}>
+                  <View style={styles.successIcon}>
+                    <MaterialDesignIcons color={colors.green} name="check" size={28} />
+                  </View>
+                  <Text style={styles.successTitle}>Farmer registered</Text>
+                  <Text style={styles.successText}>
+                    {submittedFarmer.fullName} is pending admin verification.
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={registerAnother}
+                    style={styles.primaryButton}>
+                    <Text style={styles.primaryButtonLabel}>Register another farmer</Text>
+                  </Pressable>
+                </View>
+              ) : reviewing ? (
+                <View style={styles.section}>
+                  <Text style={styles.sectionDescription}>
+                    Verify the details below before submitting this farmer to the database.
+                  </Text>
+                  <View style={styles.reviewCard}>
+                    <View style={styles.reviewHeader}>
+                      <Image
+                        accessibilityLabel="Gocofa logo"
+                        resizeMode="contain"
+                        source={require('../../../assets/images/GOCOFA.png')}
+                        style={styles.logo}
+                      />
+                      <View style={styles.reviewBrandText}>
+                        <Text style={styles.reviewBrand}>GOCOFA</Text>
+                        <Text style={styles.reviewSubtitle}>FARMER REGISTRATION</Text>
+                      </View>
+                    </View>
+                    <View style={styles.reviewDivider} />
+                    {profilePhoto && (
+                      <Image
+                        accessibilityLabel={`${fullName} profile photo`}
+                        source={{ uri: profilePhoto.secureUrl }}
+                        style={styles.reviewPhoto}
+                      />
+                    )}
+                    <InfoRow label="Full name" value={fullName.trim()} />
+                    <InfoRow label="Contact phone" value={phoneNumber.trim()} />
+                    <InfoRow label="Province" value={selectedProvince?.name ?? ''} />
+                    <InfoRow label="Chiefdom" value={selectedChiefdom?.name ?? ''} />
+                    <InfoRow label="Community" value={community.trim()} />
+                    <InfoRow label="Cooperative" value={cooperativeName.trim()} />
+                    <View style={styles.reviewStamp}>
+                      <Text style={styles.reviewStampText}>VERIFY BEFORE SUBMITTING</Text>
+                    </View>
+                  </View>
+                  {formError && (
+                    <Text accessibilityLiveRegion="polite" style={styles.formError}>
+                      {formError}
+                    </Text>
+                  )}
+                  <View style={styles.buttonRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setReviewing(false)}
+                      style={styles.secondaryButton}>
+                      <Text style={styles.secondaryButtonLabel}>Edit details</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={isSubmitting}
+                      onPress={() => void submitFarmer()}
+                      style={[
+                        styles.primaryButton,
+                        styles.reviewSubmitButton,
+                        isSubmitting && styles.disabledButton,
+                      ]}>
+                      {isSubmitting ? (
+                        <ActivityIndicator color={colors.white} />
+                      ) : (
+                        <Text style={styles.primaryButtonLabel}>Submit registration</Text>
+                      )}
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.section}>
+                  <Text style={styles.sectionDescription}>
+                    Enter the farmer’s details, then review the registration before saving.
+                  </Text>
+
+                  <View style={styles.field}>
+                    <Text style={styles.label}>Full name</Text>
+                    <TextInput
+                      autoCapitalize="words"
+                      maxLength={120}
+                      onChangeText={setFullName}
+                      placeholder="Farmer’s full name"
+                      placeholderTextColor={colors.muted}
+                      style={styles.input}
+                      value={fullName}
+                    />
+                  </View>
+
+                  <View style={styles.field}>
+                    <Text style={styles.label}>Contact phone number</Text>
+                    <TextInput
+                      keyboardType="phone-pad"
+                      maxLength={12}
+                      onChangeText={setPhoneNumber}
+                      placeholder="+23276123456"
+                      placeholderTextColor={colors.muted}
+                      style={styles.input}
+                      value={phoneNumber}
+                    />
+                    <Text style={styles.hint}>Use the +232 country code followed by 8 digits.</Text>
+                  </View>
+
+                  <SelectField
+                    disabled={provinces.length === 0}
+                    label="Province"
+                    onSelect={(value) => {
+                      if (value !== provinceId) setLoadingChiefdomProvinceId(value);
+                      else return;
+                      setProvinceId(value);
+                      setChiefdomId(null);
+                      setFormError(null);
+                    }}
+                    options={provinces.map((province) => ({ value: province.id, label: province.name }))}
+                    placeholder="Select province"
+                    value={provinceId}
+                  />
+
+                  <SelectField
+                    disabled={provinceId === null || isLoadingChiefdoms || chiefdoms.length === 0}
+                    label="Chiefdom"
+                    loading={isLoadingChiefdoms}
+                    onSelect={(value) => {
+                      setChiefdomId(value);
+                      setFormError(null);
+                    }}
+                    options={chiefdoms.map((chiefdom) => ({ value: chiefdom.id, label: chiefdom.name }))}
+                    placeholder={provinceId === null ? 'Select a province first' : 'Select chiefdom'}
+                    value={chiefdomId}
+                  />
+
+                  <View style={styles.field}>
+                    <Text style={styles.label}>Community</Text>
+                    <TextInput
+                      autoCapitalize="words"
+                      maxLength={160}
+                      onChangeText={setCommunity}
+                      placeholder="Enter community"
+                      placeholderTextColor={colors.muted}
+                      style={styles.input}
+                      value={community}
+                    />
+                  </View>
+
+                  <View style={styles.field}>
+                    <Text style={styles.label}>Cooperative</Text>
+                    <TextInput
+                      autoCapitalize="words"
+                      maxLength={160}
+                      onChangeText={setCooperativeName}
+                      placeholder="Enter cooperative name"
+                      placeholderTextColor={colors.muted}
+                      style={styles.input}
+                      value={cooperativeName}
+                    />
+                  </View>
+
+                  <View style={styles.field}>
+                    <Text style={styles.label}>Profile photo</Text>
+                    <Text style={styles.hint}>Take a new photo or upload an existing image.</Text>
+                    <CloudinaryImageUploader
+                      imageUrl={profilePhoto?.secureUrl}
+                      label="Upload photo"
+                      onUploaded={setProfilePhoto}
+                      token={token}
+                    />
+                  </View>
+
+                  {formError && (
+                    <Text accessibilityLiveRegion="polite" style={styles.formError}>
+                      {formError}
+                    </Text>
+                  )}
+                  <Pressable accessibilityRole="button" onPress={openReview} style={styles.primaryButton}>
+                    <Text style={styles.primaryButtonLabel}>Review registration</Text>
+                  </Pressable>
+                </View>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        animationType="fade"
+        onRequestClose={closeRejectionModal}
+        transparent
+        visible={isAdmin && farmerToReject !== null}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.rejectionModal}>
+            <Text style={styles.modalTitle}>Reject {farmerToReject?.fullName}</Text>
+            <Text style={styles.sectionDescription}>
+              Add a reason visible to users with read and create access and to admins.
+            </Text>
+            <TextInput
+              accessibilityLabel="Rejection reason"
+              maxLength={1000}
+              multiline
+              onChangeText={setRejectionReason}
+              placeholder="Explain why this registration is rejected"
+              placeholderTextColor={colors.muted}
+              style={styles.rejectionInput}
+              textAlignVertical="top"
+              value={rejectionReason}
+            />
+            {reviewError && (
+              <Text accessibilityLiveRegion="polite" style={styles.formError}>
+                {reviewError}
+              </Text>
+            )}
+            <View style={styles.buttonRow}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={isSubmittingReview}
+                onPress={closeRejectionModal}
+                style={styles.secondaryButton}>
+                <Text style={styles.secondaryButtonLabel}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={isSubmittingReview || rejectionReason.trim().length === 0}
+                onPress={() => void rejectFarmer()}
+                style={[
+                  styles.dangerButton,
+                  (isSubmittingReview || rejectionReason.trim().length === 0) && styles.disabledButton,
+                ]}>
+                {isSubmittingReview ? (
+                  <ActivityIndicator color={colors.white} />
+                ) : (
+                  <Text style={styles.primaryButtonLabel}>Reject farmer</Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -844,6 +1081,26 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
+  directoryActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  addButton: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: colors.blue,
+  },
+  addButtonLabel: {
+    color: colors.white,
+    fontSize: 12,
+    fontWeight: '700',
+  },
   refreshButton: {
     width: 40,
     height: 40,
@@ -875,7 +1132,7 @@ const styles = StyleSheet.create({
   },
   farmerCard: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 12,
     padding: 10,
     borderRadius: 13,
@@ -900,6 +1157,112 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: 12,
   },
+  statusBadge: {
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 20,
+  },
+  pendingBadge: {
+    backgroundColor: '#FFF4E5',
+  },
+  verifiedBadge: {
+    backgroundColor: '#E8F7EF',
+  },
+  rejectedBadge: {
+    backgroundColor: '#FEF3F2',
+  },
+  statusLabel: {
+    color: colors.dark,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  verifiedLabel: {
+    color: colors.green,
+    fontWeight: '900',
+  },
+  rejectionReason: {
+    marginTop: 3,
+    color: colors.red,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  reviewActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 6,
+  },
+  verifyButton: {
+    minHeight: 36,
+    minWidth: 82,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: colors.green,
+  },
+  reviewActionLabel: {
+    color: colors.white,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  rejectButton: {
+    minHeight: 36,
+    minWidth: 82,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.red,
+    backgroundColor: colors.white,
+  },
+  rejectButtonLabel: {
+    color: colors.red,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  registrationModalBackdrop: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+    backgroundColor: 'rgba(23, 36, 58, 0.48)',
+  },
+  registrationModal: {
+    width: '100%',
+    maxHeight: '92%',
+    overflow: 'hidden',
+    borderRadius: 20,
+    backgroundColor: colors.white,
+  },
+  registrationModalHeader: {
+    minHeight: 58,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingLeft: 18,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  registrationModalTitle: {
+    flex: 1,
+    color: colors.dark,
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  modalCloseButton: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  registrationModalContent: {
+    gap: 14,
+    padding: 16,
+  },
   modalBackdrop: {
     flex: 1,
     alignItems: 'center',
@@ -913,6 +1276,33 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 18,
     backgroundColor: colors.white,
+  },
+  rejectionModal: {
+    width: '100%',
+    maxWidth: 480,
+    gap: 12,
+    padding: 20,
+    borderRadius: 18,
+    backgroundColor: colors.white,
+  },
+  rejectionInput: {
+    minHeight: 130,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    color: colors.dark,
+    fontSize: 14,
+  },
+  dangerButton: {
+    minHeight: 48,
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderRadius: 13,
+    backgroundColor: colors.red,
   },
   modalTitle: {
     marginBottom: 8,

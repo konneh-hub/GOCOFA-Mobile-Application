@@ -525,6 +525,7 @@ export function AdminScreen({
                       `${getAdminModulePermissionResource('farmer-management')}:create`,
                     )
                   }
+                  isAdmin={isAdministrator}
                   token={sessionToken}
                 />
               )}
