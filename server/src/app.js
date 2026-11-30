@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import adminRouter from './admin-router.js';
 import { config } from './config.js';
 import authRouter from './auth-router.js';
+import mediaRouter from './media-router.js';
 
 export function createApp(pool) {
   const app = express();
@@ -34,6 +35,7 @@ export function createApp(pool) {
 
   app.use('/api/auth', authRouter);
   app.use('/api/admin', adminRouter);
+  app.use('/api/media', mediaRouter);
   app.use((_request, response) => {
     response.status(404).json({ error: 'Route not found.' });
   });

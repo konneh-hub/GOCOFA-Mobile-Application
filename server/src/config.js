@@ -8,6 +8,11 @@ export const config = {
   databaseHostOverride: process.env.DATABASE_HOST_OVERRIDE?.trim(),
   databaseSsl: process.env.DATABASE_SSL === 'true',
   jwtSecret: process.env.JWT_SECRET ?? '',
+  cloudinary: {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME?.trim() ?? '',
+    apiKey: process.env.CLOUDINARY_API_KEY?.trim() ?? '',
+    apiSecret: process.env.CLOUDINARY_API_SECRET?.trim() ?? '',
+  },
   clientOrigins: (process.env.CLIENT_ORIGIN ?? 'http://localhost:8081')
     .split(',')
     .map((origin) => origin.trim())

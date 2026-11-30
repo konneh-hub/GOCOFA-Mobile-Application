@@ -90,6 +90,10 @@ Confirm exactly one account was updated. Admin-only endpoints accept a bearer to
 
 The `admin` role cannot be modified through the API and retains full access. Agents, field officers, and users have no CRUD permissions until an administrator assigns them.
 
+### Cloudinary image uploads
+
+Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in `server/.env`. Keep these values on the server; never add the API secret to an `EXPO_PUBLIC_` variable. Authenticated clients request a short-lived upload signature from `POST /api/media/signature`, then upload images directly to Cloudinary. The reusable `CloudinaryImageUploader` component returns the secure URL and Cloudinary public ID to the calling screen; no existing record form is wired to it yet.
+
 In the output, you'll find options to open the app in a
 
 - [development build](https://docs.expo.dev/develop/development-builds/introduction/)

@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import jwt from 'jsonwebtoken';
 import test from 'node:test';
 
 process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
+process.env.CLOUDINARY_CLOUD_NAME = 'test-cloud';
+process.env.CLOUDINARY_API_KEY = 'test-api-key';
+process.env.CLOUDINARY_API_SECRET = 'test-api-secret';
 
 const { createApp } = await import('../src/app.js');
 
@@ -321,4 +325,34 @@ test('admins can load directory counts and monthly registration analytics', asyn
     headers: { Authorization: `Bearer ${tokenFor(agentUserId)}` },
   });
   assert.equal(denied.status, 403);
+});
+
+test('authenticated users can request a fixed-folder Cloudinary signature', async (context) => {
+  const server = createApp(createMemoryPool()).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  context.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}/api/media/signature`;
+  const response = await fetch(baseUrl, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tokenFor(agentUserId)}` },
+  });
+  assert.equal(response.status, 200);
+
+  const signature = await response.json();
+  assert.equal(signature.cloudName, 'test-cloud');
+  assert.equal(signature.apiKey, 'test-api-key');
+  assert.equal(signature.folder, 'gocofa/images');
+  assert.ok(Math.abs(signature.timestamp - Math.floor(Date.now() / 1000)) <= 2);
+  assert.equal(
+    signature.signature,
+    createHash('sha1')
+      .update(`folder=${signature.folder}&timestamp=${signature.timestamp}test-api-secret`)
+      .digest('hex'),
+  );
+
+  const denied = await fetch(baseUrl, { method: 'POST' });
+  assert.equal(denied.status, 401);
 });
