@@ -1,6 +1,15 @@
-# Welcome to your Expo app 👋
+# GOCOFA Mobile Application
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+GOCOFA is a mobile-first application for farmer and agricultural operations in Sierra Leone.
+
+## Platform overview
+
+- **Mobile and web client:** Expo SDK 58, React Native 0.88, TypeScript, and Expo Router. The shared client targets iOS and Android, with a web build configured through React Native Web.
+- **API:** A Node.js and Express 5 REST API lives in `server/`.
+- **Data and access control:** PostgreSQL stores application data. The API uses JWT authentication and role/module permissions.
+- **Image storage:** The API signs and forwards farmer photo uploads to Cloudinary; Cloudinary secrets stay on the server.
+
+The client and API are separate applications with separate dependency lockfiles. The API is not bundled into the mobile app.
 
 ## Get started
 
@@ -64,6 +73,12 @@ Compose sets `DATABASE_HOST_OVERRIDE=host.docker.internal` for the container, wh
 
 Run API validation tests with `cd server && npm test`.
 
+## Continuous integration
+
+GitHub Actions (`.github/workflows/ci.yml`) and Jenkins (`Jenkinsfile`) run the same checks on Node.js 22: install dependencies from each lockfile, type-check the client, and run the API test suite. These CI jobs do not build or sign iOS/Android binaries, deploy the API, or require database or Cloudinary credentials.
+
+For Jenkins, configure a Linux agent with Node.js 22 and npm available on `PATH`, then create a Pipeline job that loads this repository's `Jenkinsfile`. GitHub Actions runs on pushes and pull requests targeting `main`.
+
 ### Role permissions
 
 Migration `004_create_permissions` seeds CRUD permissions for `users`, `agents`, and `field_officers`. The `admin` role receives the full seeded permission set; other roles start with no permissions.
@@ -98,42 +113,3 @@ The `admin` role cannot be modified through the API and retains full access. Age
 ### Cloudinary image uploads
 
 Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in `server/.env`. Keep these values on the server; never add the API secret to an `EXPO_PUBLIC_` variable. Users with `module_farmer_management:create` permission upload photos through `POST /api/media/upload`; the API signs and forwards each image to the `gocofa/farmers` Cloudinary folder (up to 10 MB), so mobile clients do not need direct Cloudinary network access. The registration screen supports camera capture and photo-library selection and stores the returned secure URL and public ID with each farmer. `POST /api/media/signature` remains available for authorized direct-upload clients.
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
-```
-
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
-
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
