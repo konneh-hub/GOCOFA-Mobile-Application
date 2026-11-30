@@ -189,6 +189,97 @@ router.post('/', requirePermission(moduleResource, 'create'), async (request, re
   return response.status(201).json({ farmer: toFarmerResponse(result.rows[0]) });
 });
 
+router.put('/:farmerId', requirePermission(moduleResource, 'update'), async (request, response) => {
+  if (!isValidUuid(request.params.farmerId)) {
+    return response.status(400).json({ error: 'farmerId must be a valid UUID.' });
+  }
+
+  let input;
+  try {
+    input = parseFarmerInput(request.body, config.cloudinary.cloudName);
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return response.status(400).json({ error: error.message });
+    }
+    throw error;
+  }
+
+  const result = await request.app.locals.pool.query(
+    `WITH selected AS (
+       SELECT provinces.id AS province_id, chiefdoms.id AS chiefdom_id
+       FROM provinces
+       JOIN chiefdoms ON chiefdoms.province_id = provinces.id
+       WHERE provinces.id = $4 AND chiefdoms.id = $5
+     ),
+     updated AS (
+       UPDATE farmers
+       SET full_name = $2,
+           phone_number = $3,
+           province_id = selected.province_id,
+           chiefdom_id = selected.chiefdom_id,
+           community = $6,
+           profile_photo_url = $7,
+           profile_photo_public_id = $8,
+           cooperative_name = $9,
+           verification_status = 'pending',
+           rejection_reason = NULL,
+           reviewed_by = NULL,
+           reviewed_at = NULL
+       FROM selected
+       WHERE farmers.id = $1
+       RETURNING farmers.id, farmers.full_name, farmers.phone_number, farmers.province_id,
+                 farmers.chiefdom_id, farmers.community, farmers.profile_photo_url,
+                 farmers.profile_photo_public_id, farmers.cooperative_name, farmers.created_at,
+                 farmers.verification_status, farmers.rejection_reason
+     )
+     SELECT updated.*, provinces.name AS province_name, chiefdoms.name AS chiefdom_name
+     FROM updated
+     JOIN provinces ON provinces.id = updated.province_id
+     JOIN chiefdoms
+       ON chiefdoms.id = updated.chiefdom_id
+      AND chiefdoms.province_id = updated.province_id`,
+    [
+      request.params.farmerId,
+      input.fullName,
+      input.phoneNumber,
+      input.provinceId,
+      input.chiefdomId,
+      input.community,
+      input.profilePhotoUrl,
+      input.profilePhotoPublicId,
+      input.cooperativeName,
+    ],
+  );
+  if (result.rowCount === 0) {
+    const existingFarmer = await request.app.locals.pool.query(
+      'SELECT id FROM farmers WHERE id = $1',
+      [request.params.farmerId],
+    );
+    if (existingFarmer.rowCount === 0) {
+      return response.status(404).json({ error: 'Farmer not found.' });
+    }
+    return response.status(400).json({
+      error: 'The selected chiefdom does not belong to the selected province.',
+    });
+  }
+  return response.json({ farmer: toFarmerResponse(result.rows[0]) });
+});
+
+router.delete('/:farmerId', requirePermission(moduleResource, 'delete'), async (request, response) => {
+  if (!isValidUuid(request.params.farmerId)) {
+    return response.status(400).json({ error: 'farmerId must be a valid UUID.' });
+  }
+
+  const result = await request.app.locals.pool.query(
+    'DELETE FROM farmers WHERE id = $1 RETURNING id',
+    [request.params.farmerId],
+  );
+  if (result.rowCount === 0) {
+    return response.status(404).json({ error: 'Farmer not found.' });
+  }
+  return response.json({ deletedFarmerId: result.rows[0].id });
+});
+
 function toFarmerResponse(farmer) {
   return {
     id: farmer.id,

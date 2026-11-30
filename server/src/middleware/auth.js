@@ -60,3 +60,34 @@ export function requirePermission(resource, action) {
     return next();
   };
 }
+
+export function requireAnyPermission(resource, actions) {
+  const acceptedActions = [...new Set(actions)];
+  if (acceptedActions.length === 0) {
+    throw new Error('At least one permission action is required.');
+  }
+
+  return async (request, response, next) => {
+    const result = await request.app.locals.pool.query(
+      `SELECT 1
+       FROM users
+       JOIN roles ON roles.id = users.role_id
+       LEFT JOIN role_permissions ON role_permissions.role_id = roles.id
+       LEFT JOIN permissions ON permissions.id = role_permissions.permission_id
+       WHERE users.id = $1
+         AND (
+           roles.name = 'admin'
+           OR (
+             permissions.resource = $2
+             AND permissions.action = ANY($3::VARCHAR[])
+           )
+         )
+       LIMIT 1`,
+      [request.auth.userId, resource, acceptedActions],
+    );
+    if (result.rowCount === 0) {
+      return response.status(403).json({ error: 'Permission denied.' });
+    }
+    return next();
+  };
+}

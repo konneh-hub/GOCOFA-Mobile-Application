@@ -3,7 +3,7 @@ import { Router } from 'express';
 import multer from 'multer';
 
 import { config } from './config.js';
-import { requireAuth, requirePermission } from './middleware/auth.js';
+import { requireAnyPermission, requireAuth } from './middleware/auth.js';
 
 const router = Router();
 const uploadFolder = 'gocofa/farmers';
@@ -30,7 +30,7 @@ function createUploadSignature() {
 
 router.post(
   '/signature',
-  requirePermission('module_farmer_management', 'create'),
+  requireAnyPermission('module_farmer_management', ['create', 'update']),
   (_request, response) => {
     if (!isCloudinaryConfigured()) {
       return response.status(503).json({
@@ -49,7 +49,7 @@ router.post(
 
 router.post(
   '/upload',
-  requirePermission('module_farmer_management', 'create'),
+  requireAnyPermission('module_farmer_management', ['create', 'update']),
   upload.single('file'),
   async (request, response) => {
     if (!request.file || !request.file.mimetype.startsWith('image/')) {

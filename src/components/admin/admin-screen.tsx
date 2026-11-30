@@ -525,6 +525,18 @@ export function AdminScreen({
                       `${getAdminModulePermissionResource('farmer-management')}:create`,
                     )
                   }
+                  canDelete={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('farmer-management')}:delete`,
+                    )
+                  }
+                  canUpdate={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('farmer-management')}:update`,
+                    )
+                  }
                   isAdmin={isAdministrator}
                   token={sessionToken}
                 />

@@ -202,6 +202,30 @@ export async function createFarmer(
   return parseFarmer(payload.farmer);
 }
 
+export async function updateFarmer(
+  token: string,
+  farmerId: string,
+  input: CreateFarmerInput,
+): Promise<FarmerRecord> {
+  const payload = await requestFarmerJson(token, `/api/farmers/${encodeURIComponent(farmerId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+  if (!isRecord(payload) || !isRecord(payload.farmer)) {
+    throw new Error('The server returned an invalid farmer update response.');
+  }
+  return parseFarmer(payload.farmer);
+}
+
+export async function deleteFarmer(token: string, farmerId: string): Promise<void> {
+  const payload = await requestFarmerJson(token, `/api/farmers/${encodeURIComponent(farmerId)}`, {
+    method: 'DELETE',
+  });
+  if (!isRecord(payload) || payload.deletedFarmerId !== farmerId) {
+    throw new Error('The server returned an invalid farmer deletion response.');
+  }
+}
+
 export async function updateFarmerVerification(
   token: string,
   farmerId: string,

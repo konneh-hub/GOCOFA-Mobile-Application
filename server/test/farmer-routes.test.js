@@ -14,6 +14,8 @@ const readerId = '00000000-0000-4000-8000-000000000021';
 const creatorId = '00000000-0000-4000-8000-000000000022';
 const deniedId = '00000000-0000-4000-8000-000000000023';
 const adminId = '00000000-0000-4000-8000-000000000024';
+const updaterId = '00000000-0000-4000-8000-000000000025';
+const deleterId = '00000000-0000-4000-8000-000000000026';
 const provinceRows = [
   { id: 1, name: 'Eastern Province' },
   { id: 2, name: 'Northern Province' },
@@ -29,14 +31,19 @@ function createMemoryPool() {
     [readerId, new Set(['read'])],
     [creatorId, new Set(['read', 'create'])],
     [deniedId, new Set()],
+    [updaterId, new Set(['read', 'update'])],
+    [deleterId, new Set(['read', 'delete'])],
   ]);
   const roles = new Map([[adminId, 'admin']]);
   const farmers = [];
   return {
     async query(sql, values = []) {
       if (sql.includes('permissions.resource = $2')) {
+        const requestedActions = Array.isArray(values[2]) ? values[2] : [values[2]];
         const allowed =
-          roles.get(values[0]) === 'admin' || permissions.get(values[0])?.has(values[2]) || false;
+          roles.get(values[0]) === 'admin' ||
+          requestedActions.some((action) => permissions.get(values[0])?.has(action)) ||
+          false;
         return { rowCount: allowed ? 1 : 0, rows: allowed ? [{}] : [] };
       }
       if (sql.includes("roles.name = 'admin'")) {
@@ -50,7 +57,7 @@ function createMemoryPool() {
         const rows = chiefdomRows.filter((chiefdom) => chiefdom.province_id === values[0]);
         return { rowCount: rows.length, rows };
       }
-      if (sql.includes('WITH selected AS')) {
+      if (sql.includes('WITH selected AS') && sql.includes('INSERT INTO farmers')) {
         const [fullName, phoneNumber, provinceId, chiefdomId, community, photoUrl, publicId, cooperativeName] = values;
         const province = provinceRows.find((item) => item.id === provinceId);
         const chiefdom = chiefdomRows.find(
@@ -78,7 +85,7 @@ function createMemoryPool() {
         farmers.unshift(farmer);
         return { rowCount: 1, rows: [farmer] };
       }
-      if (sql.includes('UPDATE farmers')) {
+      if (sql.includes('SET verification_status = $2')) {
         const [farmerId, verificationStatus, rejectionReason, reviewedBy] = values;
         const farmer = farmers.find((item) => item.id === farmerId);
         if (!farmer) return { rowCount: 0, rows: [] };
@@ -92,6 +99,52 @@ function createMemoryPool() {
           rowCount: 1,
           rows: [{ ...farmer, province_name: province.name, chiefdom_name: chiefdom.name }],
         };
+      }
+      if (sql.includes('SET full_name = $2')) {
+        const [
+          farmerId,
+          fullName,
+          phoneNumber,
+          provinceId,
+          chiefdomId,
+          community,
+          photoUrl,
+          publicId,
+          cooperativeName,
+        ] = values;
+        const farmer = farmers.find((item) => item.id === farmerId);
+        const province = provinceRows.find((item) => item.id === provinceId);
+        const chiefdom = chiefdomRows.find(
+          (item) => item.id === chiefdomId && item.province_id === provinceId,
+        );
+        if (!farmer || !province || !chiefdom) return { rowCount: 0, rows: [] };
+        Object.assign(farmer, {
+          full_name: fullName,
+          phone_number: phoneNumber,
+          province_id: provinceId,
+          province_name: province.name,
+          chiefdom_id: chiefdomId,
+          chiefdom_name: chiefdom.name,
+          community,
+          profile_photo_url: photoUrl,
+          profile_photo_public_id: publicId,
+          cooperative_name: cooperativeName,
+          verification_status: 'pending',
+          rejection_reason: null,
+          reviewed_by: null,
+          reviewed_at: null,
+        });
+        return { rowCount: 1, rows: [{ ...farmer }] };
+      }
+      if (sql.includes('SELECT id FROM farmers WHERE id = $1')) {
+        const farmer = farmers.find((item) => item.id === values[0]);
+        return { rowCount: farmer ? 1 : 0, rows: farmer ? [{ id: farmer.id }] : [] };
+      }
+      if (sql.includes('DELETE FROM farmers')) {
+        const index = farmers.findIndex((item) => item.id === values[0]);
+        if (index === -1) return { rowCount: 0, rows: [] };
+        const [deletedFarmer] = farmers.splice(index, 1);
+        return { rowCount: 1, rows: [{ id: deletedFarmer.id }] };
       }
       if (sql.includes('FROM farmers')) {
         const canSeeReason =
@@ -283,7 +336,60 @@ test('only admins can review farmers and rejection reasons follow create/read ac
   assert.equal((await reverified.json()).farmer.rejectionReason, null);
 });
 
-test('image uploads require farmer create permission and an image file', async (context) => {
+test('farmer update and delete routes enforce module permissions', async (context) => {
+  const { baseUrl } = await startServer(context);
+  const headersFor = (userId) => ({
+    Authorization: `Bearer ${tokenFor(userId)}`,
+    'Content-Type': 'application/json',
+  });
+  const created = await fetch(`${baseUrl}/api/farmers`, {
+    method: 'POST',
+    headers: headersFor(creatorId),
+    body: JSON.stringify(validFarmer),
+  });
+  const farmer = (await created.json()).farmer;
+
+  const verified = await fetch(`${baseUrl}/api/farmers/${farmer.id}/review`, {
+    method: 'PUT',
+    headers: headersFor(adminId),
+    body: JSON.stringify({ status: 'verified' }),
+  });
+  assert.equal(verified.status, 200);
+
+  const deniedUpdate = await fetch(`${baseUrl}/api/farmers/${farmer.id}`, {
+    method: 'PUT',
+    headers: headersFor(readerId),
+    body: JSON.stringify({ ...validFarmer, fullName: 'Unauthorized Edit' }),
+  });
+  assert.equal(deniedUpdate.status, 403);
+
+  const updated = await fetch(`${baseUrl}/api/farmers/${farmer.id}`, {
+    method: 'PUT',
+    headers: headersFor(updaterId),
+    body: JSON.stringify({ ...validFarmer, fullName: 'Ada Updated', community: 'New Community' }),
+  });
+  assert.equal(updated.status, 200);
+  const updatedFarmer = (await updated.json()).farmer;
+  assert.equal(updatedFarmer.fullName, 'Ada Updated');
+  assert.equal(updatedFarmer.community, 'New Community');
+  assert.equal(updatedFarmer.verificationStatus, 'pending');
+  assert.equal(updatedFarmer.rejectionReason, null);
+
+  const deniedDelete = await fetch(`${baseUrl}/api/farmers/${farmer.id}`, {
+    method: 'DELETE',
+    headers: headersFor(updaterId),
+  });
+  assert.equal(deniedDelete.status, 403);
+
+  const deleted = await fetch(`${baseUrl}/api/farmers/${farmer.id}`, {
+    method: 'DELETE',
+    headers: headersFor(deleterId),
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal((await deleted.json()).deletedFarmerId, farmer.id);
+});
+
+test('image uploads require farmer create or update permission and an image file', async (context) => {
   const { baseUrl } = await startServer(context);
   const denied = await fetch(`${baseUrl}/api/media/upload`, {
     method: 'POST',
@@ -297,4 +403,11 @@ test('image uploads require farmer create permission and an image file', async (
   });
   assert.equal(missingFile.status, 400);
   assert.match((await missingFile.json()).error, /image file/);
+
+  const updateOnlyMissingFile = await fetch(`${baseUrl}/api/media/upload`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tokenFor(updaterId)}` },
+  });
+  assert.equal(updateOnlyMissingFile.status, 400);
+  assert.match((await updateOnlyMissingFile.json()).error, /image file/);
 });

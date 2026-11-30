@@ -77,8 +77,9 @@ function createMemoryPool() {
     async query(sql, values = []) {
       if (sql.includes('permissions.resource = $2')) {
         const role = userRoles.get(values[0]);
+        const requestedActions = Array.isArray(values[2]) ? values[2] : [values[2]];
         const permission = permissions.find(
-          (item) => item.resource === values[1] && item.action === values[2],
+          (item) => item.resource === values[1] && requestedActions.includes(item.action),
         );
         const allowed = role === 'admin' ||
           Boolean(permission && rolePermissions.get(role)?.has(permission.id));

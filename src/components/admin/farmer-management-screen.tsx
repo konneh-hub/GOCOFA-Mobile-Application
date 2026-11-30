@@ -16,9 +16,11 @@ import { CloudinaryImageUploader } from '@/components/cloudinary-image-uploader'
 import type { CloudinaryImage } from '@/lib/cloudinary-api';
 import {
   createFarmer,
+  deleteFarmer as deleteFarmerRecord,
   getFarmerChiefdoms,
   getFarmerProvinces,
   getFarmers,
+  updateFarmer,
   updateFarmerVerification,
 } from '@/lib/farmer-api';
 import type { FarmerChiefdom, FarmerProvince, FarmerRecord } from '@/lib/farmer-api';
@@ -37,6 +39,8 @@ const colors = {
 type FarmerManagementScreenProps = {
   token: string;
   canCreate: boolean;
+  canUpdate: boolean;
+  canDelete: boolean;
   isAdmin: boolean;
 };
 
@@ -48,6 +52,8 @@ type Option = {
 export function FarmerManagementScreen({
   token,
   canCreate,
+  canUpdate,
+  canDelete,
   isAdmin,
 }: FarmerManagementScreenProps) {
   const [provinces, setProvinces] = useState<FarmerProvince[]>([]);
@@ -62,14 +68,21 @@ export function FarmerManagementScreen({
   const [phoneNumber, setPhoneNumber] = useState('');
   const [community, setCommunity] = useState('');
   const [cooperativeName, setCooperativeName] = useState('');
-  const [profilePhoto, setProfilePhoto] = useState<CloudinaryImage | null>(null);
+  const [profilePhoto, setProfilePhoto] = useState<
+    Pick<CloudinaryImage, 'secureUrl' | 'publicId'> | null
+  >(null);
   const [reviewing, setReviewing] = useState(false);
   const [submittedFarmer, setSubmittedFarmer] = useState<FarmerRecord | null>(null);
+  const [editingFarmer, setEditingFarmer] = useState<FarmerRecord | null>(null);
   const [isRegistrationModalOpen, setIsRegistrationModalOpen] = useState(false);
+  const [farmerToView, setFarmerToView] = useState<FarmerRecord | null>(null);
   const [farmerToReject, setFarmerToReject] = useState<FarmerRecord | null>(null);
+  const [farmerToDelete, setFarmerToDelete] = useState<FarmerRecord | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [isDeletingFarmer, setIsDeletingFarmer] = useState(false);
   const [verifyingFarmerId, setVerifyingFarmerId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadingChiefdomProvinceId, setLoadingChiefdomProvinceId] = useState<number | null>(null);
@@ -204,7 +217,7 @@ export function FarmerManagementScreen({
     setIsSubmitting(true);
     setError(null);
     try {
-      const farmer = await createFarmer(token, {
+      const input = {
         fullName,
         phoneNumber,
         provinceId,
@@ -213,13 +226,22 @@ export function FarmerManagementScreen({
         profilePhotoUrl: profilePhoto.secureUrl,
         profilePhotoPublicId: profilePhoto.publicId,
         cooperativeName,
-      });
-      setFarmers((current) => [farmer, ...current.filter((item) => item.id !== farmer.id)]);
+      };
+      const farmer = editingFarmer
+        ? await updateFarmer(token, editingFarmer.id, input)
+        : await createFarmer(token, input);
+      setFarmers((current) => editingFarmer
+        ? current.map((item) => item.id === farmer.id ? farmer : item)
+        : [farmer, ...current.filter((item) => item.id !== farmer.id)]);
       setSubmittedFarmer(farmer);
       setReviewing(false);
     } catch (submitError) {
       setFormError(
-        submitError instanceof Error ? submitError.message : 'Unable to register farmer.',
+        submitError instanceof Error
+          ? submitError.message
+          : editingFarmer
+            ? 'Unable to update farmer.'
+            : 'Unable to register farmer.',
       );
     } finally {
       setIsSubmitting(false);
@@ -234,6 +256,7 @@ export function FarmerManagementScreen({
     setProfilePhoto(null);
     setChiefdomId(null);
     setSubmittedFarmer(null);
+    setEditingFarmer(null);
     setReviewing(false);
     setFormError(null);
     const defaultProvince = provinces.find(
@@ -255,20 +278,73 @@ export function FarmerManagementScreen({
     setIsRegistrationModalOpen(false);
     setReviewing(false);
     setSubmittedFarmer(null);
+    setEditingFarmer(null);
     setFormError(null);
+  };
+
+  const openEditModal = (farmer: FarmerRecord) => {
+    setFarmerToView(null);
+    setEditingFarmer(farmer);
+    setFullName(farmer.fullName);
+    setPhoneNumber(farmer.phoneNumber);
+    setCommunity(farmer.community);
+    setCooperativeName(farmer.cooperativeName);
+    setProfilePhoto({
+      secureUrl: farmer.profilePhotoUrl,
+      publicId: farmer.profilePhotoPublicId,
+    });
+    setSubmittedFarmer(null);
+    setReviewing(false);
+    setFormError(null);
+    if (chiefdomData?.provinceId !== farmer.provinceId) {
+      setLoadingChiefdomProvinceId(farmer.provinceId);
+    }
+    setProvinceId(farmer.provinceId);
+    setChiefdomId(farmer.chiefdomId);
+    setIsRegistrationModalOpen(true);
+  };
+
+  const closeDeleteConfirmation = () => {
+    if (isDeletingFarmer) return;
+    setFarmerToDelete(null);
+    setDeleteError(null);
+  };
+
+  const confirmDeleteFarmer = async () => {
+    if (!farmerToDelete) return;
+    setIsDeletingFarmer(true);
+    setDeleteError(null);
+    try {
+      await deleteFarmerRecord(token, farmerToDelete.id);
+      setFarmers((current) => current.filter((item) => item.id !== farmerToDelete.id));
+      setFarmerToView(null);
+      setFarmerToDelete(null);
+    } catch (deleteFailure) {
+      setDeleteError(
+        deleteFailure instanceof Error ? deleteFailure.message : 'Unable to delete farmer.',
+      );
+    } finally {
+      setIsDeletingFarmer(false);
+    }
   };
 
   const verifyFarmer = async (farmerId: string) => {
     setVerifyingFarmerId(farmerId);
-    setError(null);
+    setReviewError(null);
     try {
       const farmer = await updateFarmerVerification(token, farmerId, 'verified');
       setFarmers((current) => current.map((item) => item.id === farmer.id ? farmer : item));
+      setFarmerToView((current) => current?.id === farmer.id ? farmer : current);
     } catch (reviewFailure) {
-      setError(reviewFailure instanceof Error ? reviewFailure.message : 'Unable to verify farmer.');
+      setReviewError(reviewFailure instanceof Error ? reviewFailure.message : 'Unable to verify farmer.');
     } finally {
       setVerifyingFarmerId(null);
     }
+  };
+
+  const closeFarmerDetails = () => {
+    setFarmerToView(null);
+    setReviewError(null);
   };
 
   const openRejectionModal = (farmer: FarmerRecord) => {
@@ -302,6 +378,7 @@ export function FarmerManagementScreen({
         reason,
       );
       setFarmers((current) => current.map((item) => item.id === farmer.id ? farmer : item));
+      setFarmerToView((current) => current?.id === farmer.id ? farmer : current);
       setFarmerToReject(null);
       setRejectionReason('');
       setReviewError(null);
@@ -415,28 +492,17 @@ export function FarmerManagementScreen({
                       Rejection reason: {farmer.rejectionReason}
                     </Text>
                   )}
-                  {isAdmin && farmer.verificationStatus === 'pending' && (
-                    <View style={styles.reviewActions}>
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={verifyingFarmerId !== null}
-                        onPress={() => void verifyFarmer(farmer.id)}
-                        style={[styles.verifyButton, verifyingFarmerId !== null && styles.disabledButton]}>
-                        {verifyingFarmerId === farmer.id ? (
-                          <ActivityIndicator color={colors.white} size="small" />
-                        ) : (
-                          <Text style={styles.reviewActionLabel}>Verify</Text>
-                        )}
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={verifyingFarmerId !== null}
-                        onPress={() => openRejectionModal(farmer)}
-                        style={[styles.rejectButton, verifyingFarmerId !== null && styles.disabledButton]}>
-                        <Text style={styles.rejectButtonLabel}>Reject</Text>
-                      </Pressable>
-                    </View>
-                  )}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`View details for ${farmer.fullName}`}
+                    onPress={() => {
+                      setReviewError(null);
+                      setFarmerToView(farmer);
+                    }}
+                    style={styles.detailsButton}>
+                    <Text style={styles.detailsButtonLabel}>View full record</Text>
+                    <MaterialDesignIcons color={colors.blue} name="chevron-right" size={18} />
+                  </Pressable>
                 </View>
               </View>
             ))}
@@ -453,7 +519,17 @@ export function FarmerManagementScreen({
           <View style={styles.registrationModal}>
             <View style={styles.registrationModalHeader}>
               <Text style={styles.registrationModalTitle}>
-                {submittedFarmer ? 'Registration submitted' : reviewing ? 'Review registration' : 'Add farmer'}
+                {submittedFarmer
+                  ? editingFarmer
+                    ? 'Farmer updated'
+                    : 'Registration submitted'
+                  : editingFarmer
+                    ? reviewing
+                      ? 'Review changes'
+                      : 'Edit farmer'
+                    : reviewing
+                      ? 'Review registration'
+                      : 'Add farmer'}
               </Text>
               <Pressable
                 accessibilityRole="button"
@@ -472,21 +548,37 @@ export function FarmerManagementScreen({
                   <View style={styles.successIcon}>
                     <MaterialDesignIcons color={colors.green} name="check" size={28} />
                   </View>
-                  <Text style={styles.successTitle}>Farmer registered</Text>
+                  <Text style={styles.successTitle}>
+                    {editingFarmer ? 'Farmer updated' : 'Farmer registered'}
+                  </Text>
                   <Text style={styles.successText}>
-                    {submittedFarmer.fullName} is pending admin verification.
+                    {editingFarmer
+                      ? `${submittedFarmer.fullName} was updated and returned to pending verification.`
+                      : `${submittedFarmer.fullName} is pending admin verification.`}
                   </Text>
                   <Pressable
                     accessibilityRole="button"
-                    onPress={registerAnother}
+                    onPress={() => {
+                      if (editingFarmer) {
+                        const savedFarmer = submittedFarmer;
+                        closeRegistrationModal();
+                        setFarmerToView(savedFarmer);
+                      } else {
+                        registerAnother();
+                      }
+                    }}
                     style={styles.primaryButton}>
-                    <Text style={styles.primaryButtonLabel}>Register another farmer</Text>
+                    <Text style={styles.primaryButtonLabel}>
+                      {editingFarmer ? 'Return to farmer record' : 'Register another farmer'}
+                    </Text>
                   </Pressable>
                 </View>
               ) : reviewing ? (
                 <View style={styles.section}>
                   <Text style={styles.sectionDescription}>
-                    Verify the details below before submitting this farmer to the database.
+                    {editingFarmer
+                      ? 'Review the updated details before saving. Changes return the record to pending verification.'
+                      : 'Verify the details below before submitting this farmer to the database.'}
                   </Text>
                   <View style={styles.reviewCard}>
                     <View style={styles.reviewHeader}>
@@ -516,7 +608,9 @@ export function FarmerManagementScreen({
                     <InfoRow label="Community" value={community.trim()} />
                     <InfoRow label="Cooperative" value={cooperativeName.trim()} />
                     <View style={styles.reviewStamp}>
-                      <Text style={styles.reviewStampText}>VERIFY BEFORE SUBMITTING</Text>
+                      <Text style={styles.reviewStampText}>
+                        {editingFarmer ? 'REVIEW BEFORE SAVING' : 'VERIFY BEFORE SUBMITTING'}
+                      </Text>
                     </View>
                   </View>
                   {formError && (
@@ -543,7 +637,9 @@ export function FarmerManagementScreen({
                       {isSubmitting ? (
                         <ActivityIndicator color={colors.white} />
                       ) : (
-                        <Text style={styles.primaryButtonLabel}>Submit registration</Text>
+                        <Text style={styles.primaryButtonLabel}>
+                          {editingFarmer ? 'Save changes' : 'Submit registration'}
+                        </Text>
                       )}
                     </Pressable>
                   </View>
@@ -551,7 +647,9 @@ export function FarmerManagementScreen({
               ) : (
                 <View style={styles.section}>
                   <Text style={styles.sectionDescription}>
-                    Enter the farmer’s details, then review the registration before saving.
+                    {editingFarmer
+                      ? 'Update the farmer’s information and profile photo.'
+                      : 'Enter the farmer’s details, then review the registration before saving.'}
                   </Text>
 
                   <View style={styles.field}>
@@ -652,11 +750,177 @@ export function FarmerManagementScreen({
                     </Text>
                   )}
                   <Pressable accessibilityRole="button" onPress={openReview} style={styles.primaryButton}>
-                    <Text style={styles.primaryButtonLabel}>Review registration</Text>
+                    <Text style={styles.primaryButtonLabel}>
+                      {editingFarmer ? 'Review changes' : 'Review registration'}
+                    </Text>
                   </Pressable>
                 </View>
               )}
             </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        animationType="slide"
+        onRequestClose={closeFarmerDetails}
+        transparent
+        visible={farmerToView !== null}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.farmerDetailsModal}>
+            <View style={styles.detailsModalHeader}>
+              <Text style={styles.detailsModalTitle}>Farmer record</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close farmer record"
+                onPress={closeFarmerDetails}
+                style={styles.modalCloseButton}>
+                <MaterialDesignIcons color={colors.dark} name="close" size={22} />
+              </Pressable>
+            </View>
+            {farmerToView && (
+              <ScrollView
+                contentContainerStyle={styles.farmerDetailsContent}
+                keyboardShouldPersistTaps="handled">
+                <Image
+                  accessibilityLabel={`${farmerToView.fullName} profile photo`}
+                  source={{ uri: farmerToView.profilePhotoUrl }}
+                  style={styles.detailsPhoto}
+                />
+                <Text style={styles.detailsFarmerName}>{farmerToView.fullName}</Text>
+                <View
+                  style={[
+                    styles.statusBadge,
+                    farmerToView.verificationStatus === 'verified'
+                      ? styles.verifiedBadge
+                      : farmerToView.verificationStatus === 'rejected'
+                        ? styles.rejectedBadge
+                        : styles.pendingBadge,
+                  ]}>
+                  <Text
+                    style={[
+                      styles.statusLabel,
+                      farmerToView.verificationStatus === 'verified' && styles.verifiedLabel,
+                    ]}>
+                    {farmerToView.verificationStatus === 'verified'
+                      ? 'Verified Cocoa Farmer'
+                      : farmerToView.verificationStatus === 'rejected'
+                        ? 'Rejected'
+                        : 'Pending verification'}
+                  </Text>
+                </View>
+                <InfoRow label="Contact phone" value={farmerToView.phoneNumber} />
+                <InfoRow label="Province" value={farmerToView.provinceName} />
+                <InfoRow label="Chiefdom" value={farmerToView.chiefdomName} />
+                <InfoRow label="Community" value={farmerToView.community} />
+                <InfoRow label="Cooperative" value={farmerToView.cooperativeName} />
+                <InfoRow label="Submitted" value={farmerToView.createdAt} />
+                {farmerToView.verificationStatus === 'rejected' && farmerToView.rejectionReason && (
+                  <View style={styles.detailsReason}>
+                    <Text style={styles.detailsReasonTitle}>Rejection reason</Text>
+                    <Text style={styles.rejectionReason}>{farmerToView.rejectionReason}</Text>
+                  </View>
+                )}
+                {reviewError && (
+                  <Text accessibilityLiveRegion="polite" style={styles.formError}>
+                    {reviewError}
+                  </Text>
+                )}
+                {isAdmin && farmerToView.verificationStatus === 'pending' && (
+                  <View style={styles.reviewActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={verifyingFarmerId !== null}
+                      onPress={() => void verifyFarmer(farmerToView.id)}
+                      style={[
+                        styles.verifyButton,
+                        verifyingFarmerId !== null && styles.disabledButton,
+                      ]}>
+                      {verifyingFarmerId === farmerToView.id ? (
+                        <ActivityIndicator color={colors.white} size="small" />
+                      ) : (
+                        <Text style={styles.reviewActionLabel}>Verify farmer</Text>
+                      )}
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={verifyingFarmerId !== null}
+                      onPress={() => openRejectionModal(farmerToView)}
+                      style={[
+                        styles.rejectButton,
+                        verifyingFarmerId !== null && styles.disabledButton,
+                      ]}>
+                      <Text style={styles.rejectButtonLabel}>Reject farmer</Text>
+                    </Pressable>
+                  </View>
+                )}
+                {(canUpdate || canDelete) && (
+                  <View style={styles.crudActions}>
+                    {canUpdate && (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => openEditModal(farmerToView)}
+                        style={styles.editButton}>
+                        <MaterialDesignIcons color={colors.blue} name="pencil-outline" size={17} />
+                        <Text style={styles.editButtonLabel}>Edit record</Text>
+                      </Pressable>
+                    )}
+                    {canDelete && (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          setDeleteError(null);
+                          setFarmerToDelete(farmerToView);
+                        }}
+                        style={styles.deleteButton}>
+                        <MaterialDesignIcons color={colors.red} name="delete-outline" size={17} />
+                        <Text style={styles.deleteButtonLabel}>Delete</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                )}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        animationType="fade"
+        onRequestClose={closeDeleteConfirmation}
+        transparent
+        visible={farmerToDelete !== null}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.deleteConfirmation}>
+            <Text style={styles.modalTitle}>Delete farmer record?</Text>
+            <Text style={styles.sectionDescription}>
+              This permanently deletes {farmerToDelete?.fullName ?? 'this farmer'} from the directory.
+            </Text>
+            {deleteError && (
+              <Text accessibilityLiveRegion="polite" style={styles.formError}>
+                {deleteError}
+              </Text>
+            )}
+            <View style={styles.buttonRow}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={isDeletingFarmer}
+                onPress={closeDeleteConfirmation}
+                style={styles.secondaryButton}>
+                <Text style={styles.secondaryButtonLabel}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={isDeletingFarmer}
+                onPress={() => void confirmDeleteFarmer()}
+                style={[styles.dangerButton, isDeletingFarmer && styles.disabledButton]}>
+                {isDeletingFarmer ? (
+                  <ActivityIndicator color={colors.white} />
+                ) : (
+                  <Text style={styles.primaryButtonLabel}>Delete record</Text>
+                )}
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>
@@ -1157,6 +1421,21 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: 12,
   },
+  detailsButton: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 5,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: '#EAF0FC',
+  },
+  detailsButtonLabel: {
+    color: colors.blue,
+    fontSize: 12,
+    fontWeight: '700',
+  },
   statusBadge: {
     alignSelf: 'flex-start',
     marginTop: 4,
@@ -1192,6 +1471,40 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
     marginTop: 6,
+  },
+  crudActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 2,
+  },
+  editButton: {
+    minHeight: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: '#EAF0FC',
+  },
+  editButtonLabel: {
+    color: colors.blue,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  deleteButton: {
+    minHeight: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: '#FEF3F2',
+  },
+  deleteButtonLabel: {
+    color: colors.red,
+    fontSize: 12,
+    fontWeight: '700',
   },
   verifyButton: {
     minHeight: 36,
@@ -1259,6 +1572,57 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  farmerDetailsModal: {
+    width: '100%',
+    maxWidth: 520,
+    maxHeight: '90%',
+    overflow: 'hidden',
+    borderRadius: 18,
+    backgroundColor: colors.white,
+  },
+  detailsModalHeader: {
+    minHeight: 58,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingLeft: 18,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  detailsModalTitle: {
+    flex: 1,
+    color: colors.dark,
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  farmerDetailsContent: {
+    gap: 12,
+    padding: 18,
+  },
+  detailsPhoto: {
+    width: 140,
+    height: 140,
+    alignSelf: 'center',
+    borderRadius: 16,
+    backgroundColor: colors.background,
+  },
+  detailsFarmerName: {
+    color: colors.dark,
+    fontSize: 20,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  detailsReason: {
+    gap: 5,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#FEF3F2',
+  },
+  detailsReasonTitle: {
+    color: colors.red,
+    fontSize: 13,
+    fontWeight: '700',
+  },
   registrationModalContent: {
     gap: 14,
     padding: 16,
@@ -1280,6 +1644,14 @@ const styles = StyleSheet.create({
   rejectionModal: {
     width: '100%',
     maxWidth: 480,
+    gap: 12,
+    padding: 20,
+    borderRadius: 18,
+    backgroundColor: colors.white,
+  },
+  deleteConfirmation: {
+    width: '100%',
+    maxWidth: 420,
     gap: 12,
     padding: 20,
     borderRadius: 18,
