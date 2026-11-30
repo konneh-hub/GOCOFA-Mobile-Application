@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  parseFarmerInput,
   parseLoginInput,
   parseSignupInput,
   ValidationError,
@@ -53,5 +54,55 @@ test('signup rejects short passwords and invalid phone numbers', () => {
   assert.throws(
     () => parseSignupInput({ fullName: 'Ada', phone: '+232123', password: 'long enough' }),
     /valid \+232 phone number/,
+  );
+});
+
+test('farmer registration normalizes names and validates its required profile fields', () => {
+  assert.deepEqual(
+    parseFarmerInput({
+      fullName: '  Ada   Lovelace ',
+      phoneNumber: '+23276123456',
+      provinceId: 1,
+      chiefdomId: 7,
+      community: '  Kono ',
+      profilePhotoUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/farmer.jpg',
+      profilePhotoPublicId: 'farmer',
+      cooperativeName: '  Cocoa Co-op ',
+    }, 'test-cloud'),
+    {
+      fullName: 'Ada Lovelace',
+      phoneNumber: '+23276123456',
+      provinceId: 1,
+      chiefdomId: 7,
+      community: 'Kono',
+      profilePhotoUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/farmer.jpg',
+      profilePhotoPublicId: 'farmer',
+      cooperativeName: 'Cocoa Co-op',
+    },
+  );
+});
+
+test('farmer registration rejects invalid phone, chiefdom ids, and external photo URLs', () => {
+  const validInput = {
+    fullName: 'Ada Lovelace',
+    phoneNumber: '+23276123456',
+    provinceId: 1,
+    chiefdomId: 7,
+    community: 'Kono',
+    profilePhotoUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/farmer.jpg',
+    profilePhotoPublicId: 'farmer',
+    cooperativeName: 'Cocoa Co-op',
+  };
+  assert.throws(
+    () => parseFarmerInput({ ...validInput, phoneNumber: '076123456' }, 'test-cloud'),
+    /valid \+232 phone number/,
+  );
+  assert.throws(
+    () => parseFarmerInput({ ...validInput, chiefdomId: '7' }, 'test-cloud'),
+    /valid chiefdom/,
+  );
+  assert.throws(
+    () => parseFarmerInput({ ...validInput, profilePhotoUrl: 'https://example.com/photo.jpg' }, 'test-cloud'),
+    /valid profile photo/,
   );
 });

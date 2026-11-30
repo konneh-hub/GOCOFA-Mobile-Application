@@ -44,24 +44,38 @@ export function CloudinaryImageUploader({
     setPreviewUri(imageUrl ?? null);
   }, [imageUrl]);
 
-  const selectAndUpload = async () => {
+  const selectAndUpload = async (source: 'camera' | 'library') => {
     setError(null);
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const permission =
+        source === 'camera'
+          ? await ImagePicker.requestCameraPermissionsAsync()
+          : await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
         setError(
           permission.canAskAgain
-            ? 'Photo library access is needed to choose an image.'
-            : 'Allow photo library access in Settings to choose an image.',
+            ? source === 'camera'
+              ? 'Camera access is needed to take a photo.'
+              : 'Photo library access is needed to choose an image.'
+            : source === 'camera'
+              ? 'Allow camera access in Settings to take a photo.'
+              : 'Allow photo library access in Settings to choose an image.',
         );
         return;
       }
 
-      const selection = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        quality: 0.82,
-        allowsEditing: false,
-      });
+      const selection =
+        source === 'camera'
+          ? await ImagePicker.launchCameraAsync({
+              mediaTypes: ['images'],
+              quality: 0.82,
+              allowsEditing: false,
+            })
+          : await ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              quality: 0.82,
+              allowsEditing: false,
+            });
       if (selection.canceled) return;
 
       const asset = selection.assets[0];
@@ -100,18 +114,28 @@ export function CloudinaryImageUploader({
         )}
       </View>
 
-      <Pressable
-        accessibilityRole="button"
-        disabled={isUploading}
-        onPress={() => void selectAndUpload()}
-        style={[styles.button, isUploading && styles.buttonDisabled]}>
-        <MaterialDesignIcons
-          color={colors.white}
-          name={isUploading ? 'loading' : 'cloud-upload-outline'}
-          size={19}
-        />
-        <Text style={styles.buttonLabel}>{isUploading ? 'Uploading…' : label}</Text>
-      </Pressable>
+      <View style={styles.actions}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={isUploading}
+          onPress={() => void selectAndUpload('library')}
+          style={[styles.button, styles.actionButton, isUploading && styles.buttonDisabled]}>
+          <MaterialDesignIcons
+            color={colors.white}
+            name={isUploading ? 'loading' : 'cloud-upload-outline'}
+            size={19}
+          />
+          <Text style={styles.buttonLabel}>{isUploading ? 'Uploading…' : label}</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          disabled={isUploading}
+          onPress={() => void selectAndUpload('camera')}
+          style={[styles.button, styles.cameraButton, isUploading && styles.buttonDisabled]}>
+          <MaterialDesignIcons color={colors.blue} name="camera-outline" size={19} />
+          <Text style={styles.cameraButtonLabel}>Take photo</Text>
+        </Pressable>
+      </View>
 
       {error && (
         <Text accessibilityLiveRegion="polite" style={styles.error}>
@@ -126,6 +150,10 @@ const styles = StyleSheet.create({
   container: {
     gap: 10,
     width: '100%',
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 8,
   },
   preview: {
     width: '100%',
@@ -175,11 +203,25 @@ const styles = StyleSheet.create({
     borderRadius: 13,
     backgroundColor: colors.blue,
   },
+  actionButton: {
+    flex: 1,
+  },
+  cameraButton: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+  },
   buttonDisabled: {
     opacity: 0.65,
   },
   buttonLabel: {
     color: colors.white,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  cameraButtonLabel: {
+    color: colors.blue,
     fontSize: 14,
     fontWeight: '700',
   },

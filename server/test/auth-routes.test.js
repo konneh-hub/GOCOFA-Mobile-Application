@@ -48,6 +48,7 @@ function createMemoryPool() {
                 email: user.email,
                 phone: user.phone,
                 role_name: user.role_name,
+                permissions: ['module_inventory_management:read'],
               }]
             : [],
         };
@@ -118,6 +119,7 @@ test('signup, login, and authenticated profile routes work', async (context) => 
   const profile = await profileResponse.json();
   assert.equal(profile.user.email, 'ada@example.com');
   assert.equal(profile.user.role, 'user');
+  assert.deepEqual(profile.user.permissions, ['module_inventory_management:read']);
 
   const invalidLoginResponse = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',

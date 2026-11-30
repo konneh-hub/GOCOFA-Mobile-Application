@@ -4,6 +4,7 @@ export type AuthUser = {
   email: string | null;
   phone: string | null;
   role: string;
+  permissions: string[];
 };
 
 export type AuthSession = {
@@ -39,7 +40,10 @@ function parseUser(value: unknown): AuthUser {
     typeof value.fullName !== 'string' ||
     !(typeof value.email === 'string' || value.email === null) ||
     !(typeof value.phone === 'string' || value.phone === null) ||
-    typeof value.role !== 'string'
+    typeof value.role !== 'string' ||
+    (value.permissions !== undefined &&
+      (!Array.isArray(value.permissions) ||
+        value.permissions.some((permission) => typeof permission !== 'string')))
   ) {
     throw new Error('The server returned an invalid user profile.');
   }
@@ -50,6 +54,7 @@ function parseUser(value: unknown): AuthUser {
     email: value.email,
     phone: value.phone,
     role: value.role,
+    permissions: Array.isArray(value.permissions) ? value.permissions : [],
   };
 }
 

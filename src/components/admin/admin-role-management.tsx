@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 
 import type { AdminPermission, AdminPermissionAction, AdminRole } from '@/lib/admin-api';
+import { adminModules, getAdminModulePermissionResource } from '@/lib/admin-modules';
 
 const colors = {
   blue: '#123C91',
@@ -88,7 +89,7 @@ export function AdminRoleManagement({
       <View style={styles.intro}>
         <Text style={styles.heading}>Roles & permissions</Text>
         <Text style={styles.description}>
-          Choose which actions each role can perform on users, agents, and field officers.
+          Control access to sidebar modules and choose which actions each role can perform.
         </Text>
       </View>
 
@@ -228,6 +229,11 @@ function formatRoleName(role: string) {
 }
 
 function formatResourceName(resource: string) {
+  const module = adminModules.find(
+    (item) => getAdminModulePermissionResource(item.id) === resource,
+  );
+  if (module) return module.title;
+
   const labels: Record<string, string> = {
     agents: 'Buying agents',
     field_officers: 'Field officers',

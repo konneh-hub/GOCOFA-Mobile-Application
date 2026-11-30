@@ -18,6 +18,7 @@ import { AuthApiError, getCurrentUser } from '@/lib/auth-api';
 import { clearAuthSession, getAuthSession } from '@/lib/auth-session';
 import {
   getAdminAnalytics,
+  createAdminUser,
   getAdminDirectory,
   getAdminPermissions,
   getAdminRoles,
@@ -32,12 +33,19 @@ import type {
   AdminPermission,
   AdminRole,
 } from '@/lib/admin-api';
-import { adminModules, getAdminModule } from '@/lib/admin-modules';
+import {
+  adminModules,
+  getAdminModule,
+  getAdminModulePermissionResource,
+  getAdminModuleReadPermissionKey,
+} from '@/lib/admin-modules';
 import type { AdminModuleId } from '@/lib/admin-modules';
 import { AdminAnalyticsPanel } from '@/components/admin/admin-analytics';
 import { AdminRoleManagement } from '@/components/admin/admin-role-management';
 import { AdminSidebar } from '@/components/admin/admin-sidebar';
 import { AdminUserRoleEditor } from '@/components/admin/admin-user-role-editor';
+import { AdminUserCreationForm } from '@/components/admin/admin-user-creation-form';
+import { FarmerManagementScreen } from '@/components/admin/farmer-management-screen';
 
 type AdminView = 'dashboard' | AdminDirectoryRole | 'module';
 
@@ -72,11 +80,16 @@ export function AdminScreen({
 }) {
   const router = useRouter();
   const [adminName, setAdminName] = useState('');
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [isAdministrator, setIsAdministrator] = useState(false);
+  const [rolePermissions, setRolePermissions] = useState<string[]>([]);
   const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
   const [users, setUsers] = useState<AdminDirectoryUser[]>([]);
   const [roles, setRoles] = useState<AdminRole[]>([]);
   const [permissions, setPermissions] = useState<AdminPermission[]>([]);
   const [editingUser, setEditingUser] = useState<AdminDirectoryUser | null>(null);
+  const [isCreateUserOpen, setIsCreateUserOpen] = useState(false);
+  const [isCreatingUser, setIsCreatingUser] = useState(false);
   const [search, setSearch] = useState('');
   const [userManagementTab, setUserManagementTab] = useState<'users' | 'roles'>('users');
   const [error, setError] = useState<string | null>(null);
@@ -101,15 +114,23 @@ export function AdminScreen({
       }
 
       const profile = await getCurrentUser(session.token);
-      if (profile.role !== 'admin') {
+      const isAdmin = profile.role === 'admin';
+      const module = view === 'module' ? getAdminModule(moduleId) : undefined;
+      if (
+        !isAdmin &&
+        (!module || !profile.permissions.includes(getAdminModuleReadPermissionKey(module.id)))
+      ) {
         router.replace('/home');
         return;
       }
 
+      setIsAdministrator(isAdmin);
+      setSessionToken(session.token);
+      setRolePermissions(profile.permissions);
       setAdminName(profile.fullName);
-      if (view === 'dashboard') {
+      if (isAdmin && view === 'dashboard') {
         setAnalytics(await getAdminAnalytics(session.token));
-      } else if (view === 'user') {
+      } else if (isAdmin && view === 'user') {
         const [nextUsers, nextRoles, nextPermissions] = await Promise.all([
           getAdminUsers(session.token),
           getAdminRoles(session.token),
@@ -118,7 +139,11 @@ export function AdminScreen({
         setUsers(nextUsers);
         setRoles(nextRoles);
         setPermissions(nextPermissions);
-      } else if (view !== 'module') {
+      } else if (
+        isAdmin &&
+        view !== 'dashboard' &&
+        view !== 'module'
+      ) {
         setUsers(await getAdminDirectory(session.token, view));
       }
     } catch (loadError) {
@@ -140,7 +165,7 @@ export function AdminScreen({
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [router, view]);
+  }, [moduleId, router, view]);
 
   useEffect(() => {
     void Promise.resolve().then(() => loadScreen(false, true));
@@ -233,6 +258,35 @@ export function AdminScreen({
     }
   };
 
+  const handleCreateUser = async (input: {
+    fullName: string;
+    email?: string;
+    phone?: string;
+    password: string;
+    role: AdminDirectoryRole;
+  }) => {
+    const session = await getAuthSession();
+    if (!session) {
+      router.replace('/');
+      throw new Error('Your session has expired. Sign in again to continue.');
+    }
+
+    setIsCreatingUser(true);
+    try {
+      const createdUser = await createAdminUser(session.token, input);
+      setUsers((currentUsers) => [createdUser, ...currentUsers]);
+      return createdUser;
+    } catch (createError) {
+      if (createError instanceof AuthApiError && createError.status === 401) {
+        await clearAuthSession();
+        router.replace('/');
+      }
+      throw createError;
+    } finally {
+      setIsCreatingUser(false);
+    }
+  };
+
   const directoryRole =
     view !== 'dashboard' && view !== 'module' ? view : null;
   const selectedModule = view === 'module' ? getAdminModule(moduleId) : undefined;
@@ -259,10 +313,13 @@ export function AdminScreen({
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" />
       <AdminSidebar
+        dashboardRoute={isAdministrator ? '/admin' : '/home'}
+        isAdmin={isAdministrator}
         isSigningOut={isSigningOut}
         moduleId={moduleId}
         onClose={() => setIsNavigationOpen(false)}
         onSignOut={handleSignOut}
+        permissions={rolePermissions}
         view={view}
         visible={isNavigationOpen}
       />
@@ -270,6 +327,12 @@ export function AdminScreen({
         onClose={() => setEditingUser(null)}
         onSave={handleUpdateUserRole}
         user={editingUser}
+      />
+      <AdminUserCreationForm
+        isSubmitting={isCreatingUser}
+        onClose={() => setIsCreateUserOpen(false)}
+        onCreate={handleCreateUser}
+        visible={isCreateUserOpen}
       />
       <View style={styles.headerContainer}>
         <View style={styles.topBar}>
@@ -369,8 +432,21 @@ export function AdminScreen({
               (directoryRole !== 'user' || userManagementTab === 'users') ? (
                 <View style={styles.directory}>
                   <View style={styles.directoryHeading}>
-                    <Text style={styles.sectionTitle}>Directory</Text>
-                    <Text style={styles.count}>{users.length}</Text>
+                    <View style={styles.directoryTitleGroup}>
+                      <Text style={styles.sectionTitle}>
+                        {directoryRole === 'user' ? 'Users' : 'Directory'}
+                      </Text>
+                      <Text style={styles.count}>{users.length}</Text>
+                    </View>
+                    {directoryRole === 'user' && (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setIsCreateUserOpen(true)}
+                        style={styles.createUserButton}>
+                        <MaterialDesignIcons color={colors.white} name="account-plus-outline" size={18} />
+                        <Text style={styles.createUserButtonLabel}>Add user</Text>
+                      </Pressable>
+                    )}
                   </View>
                   <TextInput
                     accessibilityLabel={`Search ${pageTitle.toLowerCase()}`}
@@ -441,7 +517,19 @@ export function AdminScreen({
                 />
               )}
 
-              {!error && view === 'module' && (
+              {!error && view === 'module' && moduleId === 'farmer-management' && sessionToken && (
+                <FarmerManagementScreen
+                  canCreate={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('farmer-management')}:create`,
+                    )
+                  }
+                  token={sessionToken}
+                />
+              )}
+
+              {!error && view === 'module' && moduleId !== 'farmer-management' && (
                 <View style={styles.modulePlaceholder}>
                   <View style={styles.placeholderIcon}>
                     <MaterialDesignIcons
@@ -718,6 +806,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  directoryTitleGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  createUserButton: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: colors.blue,
+  },
+  createUserButtonLabel: {
+    color: colors.white,
+    fontSize: 13,
+    fontWeight: '700',
   },
   sectionTitle: {
     color: colors.dark,

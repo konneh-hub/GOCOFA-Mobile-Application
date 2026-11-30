@@ -30,13 +30,17 @@ function createToken(userId) {
 }
 
 function safeUser(row) {
-  return {
+  const user = {
     id: row.id,
     fullName: row.full_name,
     email: row.email,
     phone: row.phone,
     role: row.role_name,
   };
+  if (Array.isArray(row.permissions)) {
+    user.permissions = row.permissions;
+  }
+  return user;
 }
 
 function validationResponse(error, response) {
@@ -114,10 +118,18 @@ router.post('/login', authRateLimit, async (request, response) => {
 router.get('/me', requireAuth, async (request, response) => {
   const result = await request.app.locals.pool.query(
     `SELECT users.id, users.full_name, users.email, users.phone,
-            roles.name AS role_name
+            roles.name AS role_name,
+            COALESCE(
+              array_agg(DISTINCT permissions.resource || ':' || permissions.action)
+                FILTER (WHERE permissions.id IS NOT NULL),
+              ARRAY[]::text[]
+            ) AS permissions
      FROM users
      JOIN roles ON roles.id = users.role_id
-     WHERE users.id = $1`,
+     LEFT JOIN role_permissions ON role_permissions.role_id = roles.id
+     LEFT JOIN permissions ON permissions.id = role_permissions.permission_id
+     WHERE users.id = $1
+     GROUP BY users.id, users.full_name, users.email, users.phone, roles.name`,
     [request.auth.userId],
   );
   if (!result.rows[0]) {

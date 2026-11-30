@@ -10,14 +10,6 @@ export type CloudinaryImage = {
   format: string;
 };
 
-type CloudinarySignature = {
-  apiKey: string;
-  cloudName: string;
-  folder: string;
-  signature: string;
-  timestamp: number;
-};
-
 type ReactNativeFilePart = {
   uri: string;
   name: string;
@@ -40,51 +32,11 @@ function getApiUrl() {
   return apiUrl;
 }
 
-async function getUploadSignature(token: string): Promise<CloudinarySignature> {
-  const apiUrl = getApiUrl();
-  let response: Response;
-  try {
-    response = await fetch(`${apiUrl}/api/media/signature`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-  } catch {
-    throw new Error(`Cannot reach the Gocofa API at ${apiUrl}. Check that the server is running.`);
-  }
-
-  const payload: unknown = await response.json();
-  if (!response.ok) {
-    const message = isRecord(payload) && typeof payload.error === 'string'
-      ? payload.error
-      : 'Unable to authorize this image upload.';
-    throw new AuthApiError(message, response.status);
-  }
-  if (
-    !isRecord(payload) ||
-    typeof payload.apiKey !== 'string' ||
-    typeof payload.cloudName !== 'string' ||
-    typeof payload.folder !== 'string' ||
-    typeof payload.signature !== 'string' ||
-    typeof payload.timestamp !== 'number' ||
-    !Number.isSafeInteger(payload.timestamp)
-  ) {
-    throw new Error('The server returned an invalid Cloudinary upload signature.');
-  }
-
-  return {
-    apiKey: payload.apiKey,
-    cloudName: payload.cloudName,
-    folder: payload.folder,
-    signature: payload.signature,
-    timestamp: payload.timestamp,
-  };
-}
-
 export async function uploadImage(
   token: string,
   asset: ImagePickerAsset,
 ): Promise<CloudinaryImage> {
-  const signature = await getUploadSignature(token);
+  const apiUrl = getApiUrl();
   const mimeType = asset.mimeType ?? 'image/jpeg';
   const name = asset.fileName ?? `gocofa-${Date.now()}.${mimeType.split('/')[1] ?? 'jpg'}`;
   const formData = new FormData() as ReactNativeFormData;
@@ -94,28 +46,23 @@ export async function uploadImage(
   } else {
     formData.append('file', { uri: asset.uri, name, type: mimeType });
   }
-  formData.append('api_key', signature.apiKey);
-  formData.append('folder', signature.folder);
-  formData.append('timestamp', String(signature.timestamp));
-  formData.append('signature', signature.signature);
-
   let response: Response;
   try {
-    response = await fetch(
-      `https://api.cloudinary.com/v1_1/${encodeURIComponent(signature.cloudName)}/image/upload`,
-      { method: 'POST', body: formData },
-    );
+    response = await fetch(`${apiUrl}/api/media/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    });
   } catch {
-    throw new Error('Cannot reach Cloudinary. Check your internet connection and try again.');
+    throw new Error(`Cannot reach the Gocofa API at ${apiUrl}. Check that the server is running.`);
   }
 
   const payload: unknown = await response.json();
   if (!response.ok) {
-    const message =
-      isRecord(payload) && isRecord(payload.error) && typeof payload.error.message === 'string'
-        ? payload.error.message
-        : 'Cloudinary could not upload this image.';
-    throw new Error(message);
+    const message = isRecord(payload) && typeof payload.error === 'string'
+      ? payload.error
+      : 'The image upload could not be completed.';
+    throw new AuthApiError(message, response.status);
   }
   if (
     !isRecord(payload) ||

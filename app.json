@@ -8,7 +8,13 @@
     "scheme": "gocofa",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      },
+      "bundleIdentifier": "com.anonymous.gocofa"
     },
     "android": {
       "adaptiveIcon": {
@@ -17,7 +23,10 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "output": "server",
@@ -28,7 +37,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Gocofa to select images for uploads."
+          "photosPermission": "Allow Gocofa to select images for uploads.",
+          "cameraPermission": "Allow Gocofa to take profile photos."
         }
       ],
       [

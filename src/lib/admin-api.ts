@@ -148,6 +148,27 @@ export async function getAdminUsers(token: string): Promise<AdminDirectoryUser[]
   return payload.users.map(parseAdminDirectoryUser);
 }
 
+export async function createAdminUser(
+  token: string,
+  input: {
+    fullName: string;
+    email?: string;
+    phone?: string;
+    password: string;
+    role: AdminDirectoryRole;
+  },
+): Promise<AdminDirectoryUser> {
+  const payload = await requestAdminJson(token, '/api/admin/users', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(input),
+  });
+  if (!isRecord(payload) || !isRecord(payload.user)) {
+    throw new Error('The server returned an invalid user creation response.');
+  }
+  return parseAdminDirectoryUser(payload.user);
+}
+
 export async function updateAdminUserRole(
   token: string,
   userId: string,

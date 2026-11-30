@@ -81,6 +81,84 @@ export function parseSignupInput(value) {
   };
 }
 
+export function parseAdminCreateUserInput(value) {
+  const body = requireRecord(value);
+  const input = parseSignupInput(body);
+  if (!['user', 'agent', 'field_officer'].includes(body.role)) {
+    throw new ValidationError('Role must be user, agent, or field_officer.');
+  }
+  return { ...input, role: body.role };
+}
+
+export function parseFarmerInput(value, cloudName) {
+  const body = requireRecord(value);
+  const fullName = typeof body.fullName === 'string'
+    ? body.fullName.trim().replace(/\s+/g, ' ')
+    : '';
+  const phoneNumber = typeof body.phoneNumber === 'string' ? body.phoneNumber.trim() : '';
+  const community = typeof body.community === 'string' ? body.community.trim() : '';
+  const cooperativeName = typeof body.cooperativeName === 'string'
+    ? body.cooperativeName.trim()
+    : '';
+  const provinceId = body.provinceId;
+  const chiefdomId = body.chiefdomId;
+  const profilePhotoUrl = typeof body.profilePhotoUrl === 'string'
+    ? body.profilePhotoUrl.trim()
+    : '';
+  const profilePhotoPublicId = typeof body.profilePhotoPublicId === 'string'
+    ? body.profilePhotoPublicId.trim()
+    : '';
+
+  if (fullName.length === 0 || fullName.length > 120) {
+    throw new ValidationError('Full name must be between 1 and 120 characters.');
+  }
+  if (!phonePattern.test(phoneNumber)) {
+    throw new ValidationError('Enter a valid +232 phone number with 8 digits.');
+  }
+  if (!Number.isSafeInteger(provinceId) || provinceId < 1) {
+    throw new ValidationError('Select a valid province.');
+  }
+  if (!Number.isSafeInteger(chiefdomId) || chiefdomId < 1) {
+    throw new ValidationError('Select a valid chiefdom.');
+  }
+  if (community.length === 0 || community.length > 160) {
+    throw new ValidationError('Community must be between 1 and 160 characters.');
+  }
+  if (cooperativeName.length === 0 || cooperativeName.length > 160) {
+    throw new ValidationError('Cooperative must be between 1 and 160 characters.');
+  }
+  if (!cloudName || !/^[a-z0-9-]+$/i.test(cloudName)) {
+    throw new ValidationError('Cloudinary image uploads are not configured on the server.');
+  }
+
+  let photoUrl;
+  try {
+    photoUrl = new URL(profilePhotoUrl);
+  } catch {
+    throw new ValidationError('Upload a valid profile photo.');
+  }
+  if (
+    photoUrl.protocol !== 'https:' ||
+    photoUrl.hostname !== 'res.cloudinary.com' ||
+    !photoUrl.pathname.startsWith(`/${cloudName}/image/upload/`) ||
+    profilePhotoPublicId.length === 0 ||
+    profilePhotoPublicId.length > 255
+  ) {
+    throw new ValidationError('Upload a valid profile photo.');
+  }
+
+  return {
+    fullName,
+    phoneNumber,
+    provinceId,
+    chiefdomId,
+    community,
+    cooperativeName,
+    profilePhotoUrl,
+    profilePhotoPublicId,
+  };
+}
+
 export function parseLoginInput(value) {
   const body = requireRecord(value);
   return {

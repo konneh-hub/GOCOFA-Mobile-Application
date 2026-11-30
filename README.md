@@ -60,7 +60,7 @@ Compose sets `DATABASE_HOST_OVERRIDE=host.docker.internal` for the container, wh
    npx expo start
    ```
 
-`EXPO_PUBLIC_API_URL` defaults to `http://localhost:3001` for the iOS simulator. For a physical device, set it to the development computer's LAN address. The API accepts Sierra Leone phone numbers in `+232` format.
+`EXPO_PUBLIC_API_URL` defaults to `http://localhost:3001` for the iOS simulator. `app.json` allows local networking for the simulator's HTTP API connection; rebuild the iOS development app after changing this native setting. For a physical device, set the API URL to the development computer's LAN address. The API accepts Sierra Leone phone numbers in `+232` format.
 
 Run API validation tests with `cd server && npm test`.
 
@@ -81,9 +81,14 @@ Confirm exactly one account was updated. Admin-only endpoints accept a bearer to
 
 - `GET /api/admin/analytics` returns account totals by role and monthly registrations for the last six months. The admin dashboard visualizes these live metrics.
 - `GET /api/admin/users` lists user, agent, and field officer accounts; `?role=user|agent|field_officer` filters by role.
+- `POST /api/admin/users` creates an account with a full name, exactly one email or phone number, password, and user/agent/field-officer role. Admin accounts cannot be created through this form.
 - `PUT /api/admin/users/:userId/role` assigns a user, agent, or field officer role. Administrator accounts cannot be reassigned.
-- The User Management and Roles screen supports searchable account directories, individual role assignment, and CRUD permission editing for each non-admin role.
-- The dashboard also includes Farmer Management, Farm and GPS Mapping, Field Officer Management, Buying Agent Management, Cocoa Purchasing, Inventory Management, Product Management, Market Place, Customer Management, Order Management, Report and Analytics, and Notifications & Audit Logs. Farmer, mapping, purchasing, inventory, product, marketplace, customer, order, and audit-log modules remain placeholders until their data and workflows are implemented.
+- Migration `005_add_module_permissions` adds CRUD permission keys for every sidebar module. The User Management and Roles screen supports searchable account directories, account creation, individual role assignment, and module/data permission editing for each non-admin role.
+- `GET /api/auth/me` includes the signed-in user's role permission keys. Non-admin users see only sidebar modules whose `module_<module_id>:read` permission is assigned to their role; direct module routes check the same permission.
+- Standalone Field Officer Management and Buying Agent Management shortcuts are hidden from the sidebar; their directory records and APIs remain available through User Management and Roles.
+- `GET /api/farmers/provinces` and `GET /api/farmers/provinces/:provinceId/chiefdoms` provide province-scoped registration lookups. `GET /api/farmers` lists records, and `POST /api/farmers` creates a farmer with the selected province/chiefdom, contact details, community, cooperative, and Cloudinary profile photo. These endpoints require `module_farmer_management:read` or `module_farmer_management:create`; administrators have full access.
+- Farmer Management defaults to Eastern Province and loads chiefdoms when the province changes. Registration has a branded review step before submission. Chiefdom labels are seeded from geoBoundaries Sierra Leone ADM3 boundaries (2016, CC BY 4.0), mapped to provinces using district boundaries; see [geoBoundaries](https://www.geoboundaries.org/) for source data.
+- The dashboard also includes Farm and GPS Mapping, Cocoa Purchasing, Inventory Management, Product Management, Market Place, Customer Management, Order Management, Report and Analytics, and Notifications & Audit Logs. These business modules remain placeholders until their data and workflows are implemented.
 - `GET /api/admin/permissions` lists available permission keys.
 - `GET /api/admin/roles` lists roles and their assigned permission keys.
 - `PUT /api/admin/roles/:roleName/permissions` replaces a role's permissions, for example `{"permissions":["agents:read","field_officers:update"]}`.
@@ -92,7 +97,7 @@ The `admin` role cannot be modified through the API and retains full access. Age
 
 ### Cloudinary image uploads
 
-Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in `server/.env`. Keep these values on the server; never add the API secret to an `EXPO_PUBLIC_` variable. Authenticated clients request a short-lived upload signature from `POST /api/media/signature`, then upload images directly to Cloudinary. The reusable `CloudinaryImageUploader` component returns the secure URL and Cloudinary public ID to the calling screen; no existing record form is wired to it yet.
+Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in `server/.env`. Keep these values on the server; never add the API secret to an `EXPO_PUBLIC_` variable. Users with `module_farmer_management:create` permission upload photos through `POST /api/media/upload`; the API signs and forwards each image to the `gocofa/farmers` Cloudinary folder (up to 10 MB), so mobile clients do not need direct Cloudinary network access. The registration screen supports camera capture and photo-library selection and stores the returned secure URL and public ID with each farmer. `POST /api/media/signature` remains available for authorized direct-upload clients.
 
 In the output, you'll find options to open the app in a
 

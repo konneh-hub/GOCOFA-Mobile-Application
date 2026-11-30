@@ -1,10 +1,58 @@
+import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 
 import { requireAdmin, requireAuth } from './middleware/auth.js';
+import { parseAdminCreateUserInput, ValidationError } from './validation.js';
 
 const router = Router();
+const passwordCost = 12;
 
 router.use(requireAuth, requireAdmin);
+
+router.post('/users', async (request, response) => {
+  let input;
+  try {
+    input = parseAdminCreateUserInput(request.body);
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return response.status(400).json({ error: error.message });
+    }
+    throw error;
+  }
+
+  const passwordHash = await bcrypt.hash(input.password, passwordCost);
+  let result;
+  try {
+    result = await request.app.locals.pool.query(
+      `INSERT INTO users (full_name, email, phone, password_hash, role_id)
+       VALUES ($1, $2, $3, $4, (SELECT id FROM roles WHERE name = $5))
+       RETURNING id, full_name, email, phone`,
+      [input.fullName, input.email, input.phone, passwordHash, input.role],
+    );
+  } catch (error) {
+    if (error.code === '23505') {
+      return response.status(409).json({
+        error: 'An account may already use those details.',
+      });
+    }
+    throw error;
+  }
+
+  if (!result.rows[0]) {
+    throw new Error('The requested role is unavailable.');
+  }
+
+  const user = result.rows[0];
+  return response.status(201).json({
+    user: {
+      id: user.id,
+      fullName: user.full_name,
+      email: user.email,
+      phone: user.phone,
+      role: input.role,
+    },
+  });
+});
 
 router.get('/analytics', async (request, response) => {
   const roles = ['user', 'agent', 'field_officer'];

@@ -13,7 +13,7 @@ import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-
 
 import { AuthEntrance } from '@/components/auth/auth-entrance';
 import type { AdminDirectoryRole } from '@/lib/admin-api';
-import { adminModules } from '@/lib/admin-modules';
+import { adminModules, getAdminModuleReadPermissionKey } from '@/lib/admin-modules';
 import type { AdminModuleDefinition, AdminModuleId } from '@/lib/admin-modules';
 
 type AdminView = 'dashboard' | AdminDirectoryRole | 'module';
@@ -26,6 +26,12 @@ const sidebarItems: SidebarItem[] = [
   { kind: 'dashboard', id: 'dashboard', title: 'Dashboard', icon: 'view-dashboard' },
   ...adminModules.map((module) => ({ ...module, kind: 'module' as const })),
 ];
+
+const sidebarItemsWithShortcuts: SidebarItem[] = sidebarItems.filter(
+  (item) =>
+    item.kind === 'dashboard' ||
+    (item.id !== 'field-officer-management' && item.id !== 'buying-agent-management'),
+);
 
 const logo = require('../../../assets/images/GOCOFA.png');
 
@@ -43,6 +49,9 @@ type AdminSidebarProps = {
   view: AdminView;
   moduleId?: AdminModuleId;
   isSigningOut: boolean;
+  isAdmin?: boolean;
+  permissions?: string[];
+  dashboardRoute?: '/admin' | '/home';
   onClose: () => void;
   onSignOut: () => void;
 };
@@ -52,16 +61,26 @@ export function AdminSidebar({
   view,
   moduleId,
   isSigningOut,
+  isAdmin = true,
+  permissions = [],
+  dashboardRoute = '/admin',
   onClose,
   onSignOut,
 }: AdminSidebarProps) {
   const router = useRouter();
+  const visibleSidebarItems = isAdmin
+    ? sidebarItemsWithShortcuts
+    : sidebarItemsWithShortcuts.filter(
+        (item) =>
+          item.kind === 'dashboard' ||
+          permissions.includes(getAdminModuleReadPermissionKey(item.id)),
+      );
 
   const navigateTo = (item: SidebarItem) => {
     onClose();
     if (item.kind === 'dashboard') {
-      router.replace('/admin');
-    } else if (item.target.kind === 'directory') {
+      router.replace(dashboardRoute);
+    } else if (isAdmin && item.target.kind === 'directory') {
       router.replace(item.target.route);
     } else {
       router.push({ pathname: '/admin/modules/[module]', params: { module: item.id } });
@@ -105,7 +124,7 @@ export function AdminSidebar({
             </AuthEntrance>
           )}
           {visible &&
-            sidebarItems.map((item, index) => {
+            visibleSidebarItems.map((item, index) => {
               const isSelected =
                 item.kind === 'dashboard'
                   ? view === 'dashboard'
@@ -138,7 +157,9 @@ export function AdminSidebar({
                       </Text>
                     </Pressable>
                   </AuthEntrance>
-                  {index < sidebarItems.length - 1 && <View style={styles.moduleDivider} />}
+                  {index < visibleSidebarItems.length - 1 && (
+                    <View style={styles.moduleDivider} />
+                  )}
                 </View>
               );
             })}

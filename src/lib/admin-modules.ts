@@ -31,11 +31,19 @@ export type AdminModuleDefinition = {
   target: AdminModuleTarget;
 };
 
+export function getAdminModulePermissionResource(moduleId: string) {
+  return `module_${moduleId.replaceAll('-', '_')}`;
+}
+
+export function getAdminModuleReadPermissionKey(moduleId: string) {
+  return `${getAdminModulePermissionResource(moduleId)}:read`;
+}
+
 export const adminModules = [
   {
     id: 'user-management-roles',
     title: 'User Management and Roles',
-    description: 'Browse user accounts. Role assignment tools are planned.',
+    description: 'Manage user accounts and role permissions.',
     icon: 'account-group',
     target: { kind: 'directory', role: 'user', route: '/admin/users' },
   },

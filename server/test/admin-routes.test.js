@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import jwt from 'jsonwebtoken';
 import test from 'node:test';
@@ -32,6 +32,16 @@ const permissions = [
     resource: 'field_officers',
     action: 'read',
   },
+  {
+    id: '00000000-0000-4000-8000-000000000014',
+    resource: 'module_inventory_management',
+    action: 'read',
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000015',
+    resource: 'module_farmer_management',
+    action: 'create',
+  },
 ];
 
 function createMemoryPool() {
@@ -56,11 +66,25 @@ function createMemoryPool() {
       role_name: 'user',
     },
   ];
-  const rolePermissions = new Map([['admin', new Set(permissions.map((item) => item.id))]]);
+  const rolePermissions = new Map([
+    ['admin', new Set(permissions.map((item) => item.id))],
+    ['agent', new Set(['00000000-0000-4000-8000-000000000015'])],
+  ]);
 
   return {
     rolePermissions,
+    users: directoryUsers,
     async query(sql, values = []) {
+      if (sql.includes('permissions.resource = $2')) {
+        const role = userRoles.get(values[0]);
+        const permission = permissions.find(
+          (item) => item.resource === values[1] && item.action === values[2],
+        );
+        const allowed = role === 'admin' ||
+          Boolean(permission && rolePermissions.get(role)?.has(permission.id));
+        return { rowCount: allowed ? 1 : 0, rows: allowed ? [{}] : [] };
+      }
+
       if (sql.includes("roles.name = 'admin'")) {
         const role = userRoles.get(values[0]);
         return { rowCount: role === 'admin' ? 1 : 0, rows: role === 'admin' ? [{}] : [] };
@@ -90,6 +114,32 @@ function createMemoryPool() {
       if (sql.includes('FROM users') && sql.includes('ORDER BY users.created_at DESC')) {
         const rows = directoryUsers.filter((user) => values[0].includes(user.role_name));
         return { rowCount: rows.length, rows };
+      }
+
+      if (sql.includes('INSERT INTO users')) {
+        const [fullName, email, phone, passwordHash, role] = values;
+        if (directoryUsers.some((user) => (email && user.email === email) || (phone && user.phone === phone))) {
+          throw Object.assign(new Error('duplicate'), { code: '23505' });
+        }
+        const user = {
+          id: randomUUID(),
+          full_name: fullName,
+          email,
+          phone,
+          password_hash: passwordHash,
+          role_name: role,
+        };
+        directoryUsers.push(user);
+        userRoles.set(user.id, role);
+        return {
+          rowCount: 1,
+          rows: [{
+            id: user.id,
+            full_name: fullName,
+            email,
+            phone,
+          }],
+        };
       }
 
       if (sql.includes('UPDATE users AS target')) {
@@ -201,6 +251,19 @@ test('only admins can replace role permissions', async (context) => {
     [permissions[0].id, permissions[1].id].sort(),
   );
 
+  const moduleAccess = await fetch(`${baseUrl}/api/admin/roles/agent/permissions`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${tokenFor(adminId)}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      permissions: ['module_inventory_management:read'],
+    }),
+  });
+  assert.equal(moduleAccess.status, 200);
+  assert.deepEqual((await moduleAccess.json()).permissions, ['module_inventory_management:read']);
+
   const adminRoleUpdate = await fetch(`${baseUrl}/api/admin/roles/admin/permissions`, {
     method: 'PUT',
     headers: {
@@ -293,6 +356,68 @@ test('admins can reassign non-admin user roles but cannot assign the admin role'
   assert.equal(denied.status, 403);
 });
 
+test('admins can create users with a supported role and unique sign-in contact', async (context) => {
+  const pool = createMemoryPool();
+  const server = createApp(pool).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  context.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}/api/admin/users`;
+  const headers = {
+    Authorization: `Bearer ${tokenFor(adminId)}`,
+    'Content-Type': 'application/json',
+  };
+  const input = {
+    fullName: '  New   Field Officer ',
+    email: 'officer@example.com',
+    password: 'secure-password',
+    role: 'field_officer',
+  };
+
+  const created = await fetch(baseUrl, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(input),
+  });
+  assert.equal(created.status, 201);
+  const payload = await created.json();
+  assert.deepEqual(payload.user, {
+    id: pool.users.at(-1).id,
+    fullName: 'New Field Officer',
+    email: 'officer@example.com',
+    phone: null,
+    role: 'field_officer',
+  });
+  assert.equal('password_hash' in payload.user, false);
+  assert.match(pool.users.at(-1).password_hash, /^\$2[aby]\$/);
+
+  const invalidRole = await fetch(baseUrl, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ ...input, email: 'other@example.com', role: 'admin' }),
+  });
+  assert.equal(invalidRole.status, 400);
+
+  const duplicate = await fetch(baseUrl, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(input),
+  });
+  assert.equal(duplicate.status, 409);
+
+  const denied = await fetch(baseUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${tokenFor(agentUserId)}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(input),
+  });
+  assert.equal(denied.status, 403);
+});
+
 test('admins can load directory counts and monthly registration analytics', async (context) => {
   const server = createApp(createMemoryPool()).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -327,7 +452,7 @@ test('admins can load directory counts and monthly registration analytics', asyn
   assert.equal(denied.status, 403);
 });
 
-test('authenticated users can request a fixed-folder Cloudinary signature', async (context) => {
+test('users with farmer create permission can request a fixed-folder Cloudinary signature', async (context) => {
   const server = createApp(createMemoryPool()).listen(0, '127.0.0.1');
   await once(server, 'listening');
   context.after(() => new Promise((resolve) => server.close(resolve)));
@@ -344,7 +469,7 @@ test('authenticated users can request a fixed-folder Cloudinary signature', asyn
   const signature = await response.json();
   assert.equal(signature.cloudName, 'test-cloud');
   assert.equal(signature.apiKey, 'test-api-key');
-  assert.equal(signature.folder, 'gocofa/images');
+  assert.equal(signature.folder, 'gocofa/farmers');
   assert.ok(Math.abs(signature.timestamp - Math.floor(Date.now() / 1000)) <= 2);
   assert.equal(
     signature.signature,

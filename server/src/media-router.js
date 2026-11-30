@@ -1,33 +1,133 @@
 import { createHash } from 'node:crypto';
 import { Router } from 'express';
+import multer from 'multer';
 
 import { config } from './config.js';
-import { requireAuth } from './middleware/auth.js';
+import { requireAuth, requirePermission } from './middleware/auth.js';
 
 const router = Router();
-const uploadFolder = 'gocofa/images';
+const uploadFolder = 'gocofa/farmers';
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0, parts: 1 },
+});
 
 router.use(requireAuth);
 
-router.post('/signature', (_request, response) => {
+function isCloudinaryConfigured() {
   const { cloudName, apiKey, apiSecret } = config.cloudinary;
-  if (!cloudName || !apiKey || !apiSecret) {
-    return response.status(503).json({
-      error: 'Cloudinary image uploads are not configured on the server.',
-    });
-  }
+  return Boolean(cloudName && apiKey && apiSecret);
+}
 
+function createUploadSignature() {
   const timestamp = Math.floor(Date.now() / 1000);
-  const signatureBase = `folder=${uploadFolder}&timestamp=${timestamp}${apiSecret}`;
-  const signature = createHash('sha1').update(signatureBase).digest('hex');
-
-  return response.json({
-    cloudName,
-    apiKey,
-    folder: uploadFolder,
+  const signatureBase = `folder=${uploadFolder}&timestamp=${timestamp}${config.cloudinary.apiSecret}`;
+  return {
     timestamp,
-    signature,
-  });
+    signature: createHash('sha1').update(signatureBase).digest('hex'),
+  };
+}
+
+router.post(
+  '/signature',
+  requirePermission('module_farmer_management', 'create'),
+  (_request, response) => {
+    if (!isCloudinaryConfigured()) {
+      return response.status(503).json({
+        error: 'Cloudinary image uploads are not configured on the server.',
+      });
+    }
+
+    return response.json({
+      cloudName: config.cloudinary.cloudName,
+      apiKey: config.cloudinary.apiKey,
+      folder: uploadFolder,
+      ...createUploadSignature(),
+    });
+  },
+);
+
+router.post(
+  '/upload',
+  requirePermission('module_farmer_management', 'create'),
+  upload.single('file'),
+  async (request, response) => {
+    if (!request.file || !request.file.mimetype.startsWith('image/')) {
+      return response.status(400).json({ error: 'Choose a supported image file.' });
+    }
+    if (!isCloudinaryConfigured()) {
+      return response.status(503).json({
+        error: 'Cloudinary image uploads are not configured on the server.',
+      });
+    }
+
+    const { cloudName, apiKey } = config.cloudinary;
+    const { timestamp, signature } = createUploadSignature();
+    const formData = new FormData();
+    formData.append(
+      'file',
+      new Blob([request.file.buffer], { type: request.file.mimetype }),
+      request.file.originalname || 'farmer-image',
+    );
+    formData.append('api_key', apiKey);
+    formData.append('folder', uploadFolder);
+    formData.append('timestamp', String(timestamp));
+    formData.append('signature', signature);
+
+    let cloudinaryResponse;
+    try {
+      cloudinaryResponse = await fetch(
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`,
+        { method: 'POST', body: formData },
+      );
+    } catch {
+      return response.status(502).json({
+        error: 'The server could not reach Cloudinary. Try again when the connection is available.',
+      });
+    }
+
+    let payload;
+    try {
+      payload = await cloudinaryResponse.json();
+    } catch {
+      return response.status(502).json({ error: 'Cloudinary returned an unreadable response.' });
+    }
+
+    if (!cloudinaryResponse.ok) {
+      const message =
+        typeof payload?.error?.message === 'string'
+          ? payload.error.message
+          : 'Cloudinary could not upload this image.';
+      return response.status(502).json({ error: message });
+    }
+    if (
+      typeof payload?.public_id !== 'string' ||
+      typeof payload.secure_url !== 'string' ||
+      typeof payload.width !== 'number' ||
+      typeof payload.height !== 'number' ||
+      typeof payload.format !== 'string'
+    ) {
+      return response.status(502).json({ error: 'Cloudinary returned invalid image details.' });
+    }
+
+    return response.json({
+      public_id: payload.public_id,
+      secure_url: payload.secure_url,
+      width: payload.width,
+      height: payload.height,
+      format: payload.format,
+    });
+  },
+);
+
+router.use((error, _request, response, next) => {
+  if (!(error instanceof multer.MulterError)) {
+    return next(error);
+  }
+  if (error.code === 'LIMIT_FILE_SIZE') {
+    return response.status(413).json({ error: 'Image must be 10 MB or smaller.' });
+  }
+  return response.status(400).json({ error: 'Choose one image to upload.' });
 });
 
 export default router;
