@@ -53,8 +53,11 @@ export async function uploadImage(
       headers: { Authorization: `Bearer ${token}` },
       body: formData,
     });
-  } catch {
-    throw new Error(`Cannot reach the Gocofa API at ${apiUrl}. Check that the server is running.`);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Cannot reach the Gocofa API at ${apiUrl}.${reason ? ` ${reason}` : ' Unknown network error.'}`,
+    );
   }
 
   const payload: unknown = await response.json();
