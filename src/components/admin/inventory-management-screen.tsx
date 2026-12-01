@@ -14,6 +14,7 @@ import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-
 import { getInventoryReceipts } from '@/lib/inventory-api';
 import type { InventoryReceipt } from '@/lib/inventory-api';
 import type { CocoaMobileMoneyProvider, CocoaPaymentMethod } from '@/lib/cocoa-purchasing-api';
+import { generateCocoaReceiptPdf } from '@/lib/cocoa-receipt-pdf';
 
 const colors = {
   blue: '#123C91',
@@ -60,6 +61,8 @@ export function InventoryManagementScreen({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [generatingReceiptId, setGeneratingReceiptId] = useState<string | null>(null);
+  const [receiptPdfError, setReceiptPdfError] = useState<{ id: string; message: string } | null>(null);
 
   const loadInventory = useCallback(async (refresh = false) => {
     if (refresh) setIsRefreshing(true);
@@ -76,6 +79,24 @@ export function InventoryManagementScreen({ token }: { token: string }) {
       setIsRefreshing(false);
     }
   }, [token]);
+
+  const saveReceiptPdf = async (receipt: InventoryReceipt) => {
+    setGeneratingReceiptId(receipt.id);
+    setReceiptPdfError(null);
+    try {
+      await generateCocoaReceiptPdf({
+        ...receipt,
+        verifiedAt: receipt.receivedAt,
+      });
+    } catch (pdfError) {
+      setReceiptPdfError({
+        id: receipt.id,
+        message: pdfError instanceof Error ? pdfError.message : 'Unable to generate the receipt PDF.',
+      });
+    } finally {
+      setGeneratingReceiptId(null);
+    }
+  };
 
   useEffect(() => {
     void Promise.resolve().then(() => loadInventory());
@@ -164,6 +185,23 @@ export function InventoryManagementScreen({ token }: { token: string }) {
                   Receipt recorded {formatTimestamp(receipt.createdAt)}
                 </Text>
               </View>
+              <Pressable
+                accessibilityRole="button"
+                disabled={generatingReceiptId !== null}
+                onPress={() => void saveReceiptPdf(receipt)}
+                style={[styles.pdfButton, generatingReceiptId === receipt.id && styles.disabledButton]}>
+                {generatingReceiptId === receipt.id
+                  ? <ActivityIndicator color={colors.blue} size="small" />
+                  : <MaterialDesignIcons color={colors.blue} name="file-pdf-box" size={19} />}
+                <Text style={styles.pdfButtonText}>
+                  {generatingReceiptId === receipt.id ? 'Preparing PDF…' : 'Save receipt as PDF'}
+                </Text>
+              </Pressable>
+              {receiptPdfError?.id === receipt.id && (
+                <Text accessibilityLiveRegion="polite" style={styles.pdfError}>
+                  {receiptPdfError.message}
+                </Text>
+              )}
               {receipt.paymentProof && (
                 <View style={styles.paymentProof}>
                   <Text style={styles.detailText}>Payment proof</Text>
@@ -249,6 +287,21 @@ const styles = StyleSheet.create({
   verifiedBadge: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 20, backgroundColor: colors.paleGreen },
   verifiedLabel: { color: colors.green, fontSize: 11, fontWeight: '800' },
   receiptDetails: { gap: 5, padding: 11, borderRadius: 11, backgroundColor: colors.paleBlue },
+  pdfButton: {
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    backgroundColor: colors.white,
+  },
+  pdfButtonText: { color: colors.blue, fontSize: 13, fontWeight: '700' },
+  pdfError: { color: colors.red, fontSize: 12, lineHeight: 17 },
+  disabledButton: { opacity: 0.55 },
   paymentProof: { gap: 6 },
   detailText: { color: colors.dark, fontSize: 12, lineHeight: 18 },
   timestamp: { color: colors.muted, fontSize: 11 },

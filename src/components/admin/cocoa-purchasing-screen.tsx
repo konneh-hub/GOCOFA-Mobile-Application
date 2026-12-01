@@ -27,6 +27,7 @@ import type { FarmerChiefdom, FarmerProvince, FarmerRecord } from '@/lib/farmer-
 import { getFarms } from '@/lib/farm-api';
 import type { FarmRecord } from '@/lib/farm-api';
 import { captureCurrentLocation } from '@/lib/current-location';
+import { generateCocoaReceiptPdf } from '@/lib/cocoa-receipt-pdf';
 import {
   createCocoaPurchase,
   deleteCocoaPurchase,
@@ -222,6 +223,8 @@ export function CocoaPurchasingScreen({
   const [chiefdomsLoading, setChiefdomsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [isGeneratingReceiptPdf, setIsGeneratingReceiptPdf] = useState(false);
+  const [receiptPdfError, setReceiptPdfError] = useState<string | null>(null);
 
   const loadRecords = useCallback(async (refresh = false) => {
     if (refresh) setIsRefreshing(true);
@@ -461,6 +464,35 @@ export function CocoaPurchasingScreen({
     }
   };
 
+  const savePurchaseReceiptPdf = async (purchase: CocoaPurchase) => {
+    if (!purchase.receiptNumber || purchase.verificationStatus !== 'verified') return;
+    setIsGeneratingReceiptPdf(true);
+    setReceiptPdfError(null);
+    try {
+      await generateCocoaReceiptPdf({
+        receiptNumber: purchase.receiptNumber,
+        transactionId: purchase.transactionId,
+        farmerName: purchase.farmerName,
+        farmCode: purchase.farmCode,
+        quantityKg: purchase.quantityKg,
+        costPerKg: purchase.costPerKg,
+        totalCost: purchase.totalCost,
+        paymentMethod: purchase.paymentMethod,
+        paymentProvider: purchase.paymentProvider,
+        latitude: purchase.latitude,
+        longitude: purchase.longitude,
+        verifiedAt: purchase.reviewedAt ?? purchase.updatedAt,
+        createdAt: purchase.createdAt,
+      });
+    } catch (pdfError) {
+      setReceiptPdfError(
+        pdfError instanceof Error ? pdfError.message : 'Unable to generate the receipt PDF.',
+      );
+    } finally {
+      setIsGeneratingReceiptPdf(false);
+    }
+  };
+
   const removePurchase = async () => {
     if (!purchaseToDelete) return;
     setIsDeleting(true);
@@ -553,6 +585,7 @@ export function CocoaPurchasingScreen({
                     onPress={() => {
                       setPurchaseToView(purchase);
                       setFormError(null);
+                      setReceiptPdfError(null);
                       setShowRejectForm(false);
                     }}
                     style={styles.detailsButton}>
@@ -967,6 +1000,7 @@ export function CocoaPurchasingScreen({
                   onPress={() => {
                     setPurchaseToView(null);
                     setFormError(null);
+                    setReceiptPdfError(null);
                   }}
                   style={styles.closeButton}>
                   <MaterialDesignIcons color={colors.dark} name="close" size={22} />
@@ -1012,6 +1046,23 @@ export function CocoaPurchasingScreen({
                   <View style={styles.receiptPanel}>
                     <Text style={styles.receiptLabel}>Verified receipt</Text>
                     <Text style={styles.receiptNumber}>{purchaseToView.receiptNumber}</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={isGeneratingReceiptPdf}
+                      onPress={() => void savePurchaseReceiptPdf(purchaseToView)}
+                      style={[styles.receiptPdfButton, isGeneratingReceiptPdf && styles.disabledButton]}>
+                      {isGeneratingReceiptPdf
+                        ? <ActivityIndicator color={colors.blue} size="small" />
+                        : <MaterialDesignIcons color={colors.blue} name="file-pdf-box" size={19} />}
+                      <Text style={styles.receiptPdfButtonText}>
+                        {isGeneratingReceiptPdf ? 'Preparing PDF…' : 'Save receipt as PDF'}
+                      </Text>
+                    </Pressable>
+                    {receiptPdfError && (
+                      <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+                        {receiptPdfError}
+                      </Text>
+                    )}
                   </View>
                 ) : (
                   <Text style={styles.timestamp}>
@@ -1312,6 +1363,20 @@ const styles = StyleSheet.create({
   receiptPanel: { gap: 4, padding: 12, borderRadius: 12, backgroundColor: colors.paleGreen },
   receiptLabel: { color: colors.green, fontSize: 12, fontWeight: '700' },
   receiptNumber: { color: colors.green, fontSize: 17, fontWeight: '800' },
+  receiptPdfButton: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    marginTop: 6,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    backgroundColor: colors.white,
+  },
+  receiptPdfButtonText: { color: colors.blue, fontSize: 13, fontWeight: '700' },
   photoRow: {
     flexDirection: 'row',
     alignItems: 'center',
