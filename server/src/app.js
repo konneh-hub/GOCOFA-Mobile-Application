@@ -10,6 +10,9 @@ import farmerRouter from './farmer-router.js';
 import farmRouter from './farm-router.js';
 import cocoaPurchasingRouter from './cocoa-purchasing-router.js';
 import inventoryRouter from './inventory-router.js';
+import productRouter from './product-router.js';
+import marketplaceRouter from './marketplace-router.js';
+import moduleAnalyticsRouter from './module-analytics-router.js';
 import { cacheResponse, invalidateCacheOnWrite } from './cache.js';
 
 export function createApp(pool, redis = null) {
@@ -51,6 +54,9 @@ export function createApp(pool, redis = null) {
   app.use('/api/farms', farmRouter);
   app.use('/api/cocoa-purchases', cocoaPurchasingRouter);
   app.use('/api/inventory', inventoryRouter);
+  app.use('/api/products', productRouter);
+  app.use('/api/marketplace', marketplaceRouter);
+  app.use('/api/analytics/modules', moduleAnalyticsRouter);
   app.use((_request, response) => {
     response.status(404).json({ error: 'Route not found.' });
   });

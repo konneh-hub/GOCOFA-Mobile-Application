@@ -66,6 +66,7 @@ export function FarmerManagementScreen({
   const [chiefdomId, setChiefdomId] = useState<number | null>(null);
   const [fullName, setFullName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [district, setDistrict] = useState('');
   const [community, setCommunity] = useState('');
   const [cooperativeName, setCooperativeName] = useState('');
   const [profilePhoto, setProfilePhoto] = useState<
@@ -201,6 +202,10 @@ export function FarmerManagementScreen({
       setFormError('Select a province and a chiefdom from that province.');
       return;
     }
+    if (!district.trim()) {
+      setFormError('Enter the farmer’s district.');
+      return;
+    }
     if (!community.trim() || !cooperativeName.trim()) {
       setFormError('Enter the farmer’s community and cooperative.');
       return;
@@ -222,6 +227,7 @@ export function FarmerManagementScreen({
         phoneNumber,
         provinceId,
         chiefdomId,
+        district,
         community,
         profilePhotoUrl: profilePhoto.secureUrl,
         profilePhotoPublicId: profilePhoto.publicId,
@@ -251,6 +257,7 @@ export function FarmerManagementScreen({
   const registerAnother = () => {
     setFullName('');
     setPhoneNumber('');
+    setDistrict('');
     setCommunity('');
     setCooperativeName('');
     setProfilePhoto(null);
@@ -287,6 +294,7 @@ export function FarmerManagementScreen({
     setEditingFarmer(farmer);
     setFullName(farmer.fullName);
     setPhoneNumber(farmer.phoneNumber);
+    setDistrict(farmer.district ?? '');
     setCommunity(farmer.community);
     setCooperativeName(farmer.cooperativeName);
     setProfilePhoto({
@@ -606,6 +614,7 @@ export function FarmerManagementScreen({
                     <InfoRow label="Province" value={selectedProvince?.name ?? ''} />
                     <InfoRow label="Chiefdom" value={selectedChiefdom?.name ?? ''} />
                     <InfoRow label="Community" value={community.trim()} />
+                    <InfoRow label="District" value={district.trim()} />
                     <InfoRow label="Cooperative" value={cooperativeName.trim()} />
                     <View style={styles.reviewStamp}>
                       <Text style={styles.reviewStampText}>
@@ -706,6 +715,19 @@ export function FarmerManagementScreen({
                     placeholder={provinceId === null ? 'Select a province first' : 'Select chiefdom'}
                     value={chiefdomId}
                   />
+
+                  <View style={styles.field}>
+                    <Text style={styles.label}>District</Text>
+                    <TextInput
+                      autoCapitalize="words"
+                      maxLength={100}
+                      onChangeText={setDistrict}
+                      placeholder="Enter district"
+                      placeholderTextColor={colors.muted}
+                      style={styles.input}
+                      value={district}
+                    />
+                  </View>
 
                   <View style={styles.field}>
                     <Text style={styles.label}>Community</Text>
@@ -811,6 +833,7 @@ export function FarmerManagementScreen({
                 </View>
                 <InfoRow label="Contact phone" value={farmerToView.phoneNumber} />
                 <InfoRow label="Province" value={farmerToView.provinceName} />
+                <InfoRow label="District" value={farmerToView.district ?? 'Not recorded'} />
                 <InfoRow label="Chiefdom" value={farmerToView.chiefdomName} />
                 <InfoRow label="Community" value={farmerToView.community} />
                 <InfoRow label="Cooperative" value={farmerToView.cooperativeName} />

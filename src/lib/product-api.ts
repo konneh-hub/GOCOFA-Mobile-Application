@@ -1,0 +1,319 @@
+import { AuthApiError } from './auth-api';
+import type { CloudinaryImage } from './cloudinary-api';
+
+export type ProductVerificationStatus = 'pending' | 'verified' | 'rejected';
+
+export type ProductPhoto = Pick<CloudinaryImage, 'secureUrl' | 'publicId'>;
+
+export type ProductInventorySource = {
+  receiptId: string;
+  receiptNumber: string;
+  transactionId: string;
+  farmerName: string;
+  farmCode: string | null;
+  district: string | null;
+  chiefdom: string;
+  community: string;
+  availableQuantityKg: number;
+  photo: ProductPhoto;
+};
+
+export type ProductRecord = {
+  id: string;
+  productCode: string;
+  name: string;
+  photo: ProductPhoto;
+  sourceReceiptId: string | null;
+  sourceReceiptNumber: string | null;
+  sourceTransactionId: string | null;
+  originDistrict: string | null;
+  originChiefdom: string | null;
+  originCommunity: string | null;
+  quantityKg: number;
+  pricePerKg: number;
+  available: boolean;
+  sourceAvailableQuantityKg: number | null;
+  verificationStatus: ProductVerificationStatus;
+  rejectionReason: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type MarketplaceProduct = Pick<
+  ProductRecord,
+  | 'productCode'
+  | 'name'
+  | 'photo'
+  | 'originDistrict'
+  | 'originChiefdom'
+  | 'originCommunity'
+  | 'quantityKg'
+  | 'pricePerKg'
+  | 'available'
+>;
+
+export type CreateProductInput = {
+  name: string;
+  sourceReceiptId: string | null;
+  quantityKg: string;
+  pricePerKg: string;
+  available: boolean;
+  photo: ProductPhoto | null;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isVerificationStatus(value: unknown): value is ProductVerificationStatus {
+  return value === 'pending' || value === 'verified' || value === 'rejected';
+}
+
+function getApiUrl() {
+  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
+  if (!apiUrl) throw new Error('Set EXPO_PUBLIC_API_URL in the app environment.');
+  return apiUrl;
+}
+
+async function requestProductJson(
+  token: string,
+  path: string,
+  options: RequestInit = {},
+): Promise<unknown> {
+  const apiUrl = getApiUrl();
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl}${path}`, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...options.headers,
+      },
+    });
+  } catch {
+    throw new Error(`Cannot reach the Gocofa API at ${apiUrl}. Check that the server is running.`);
+  }
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message = isRecord(payload) && typeof payload.error === 'string'
+      ? payload.error
+      : 'The product request could not be completed.';
+    throw new AuthApiError(message, response.status);
+  }
+  return payload;
+}
+
+function parsePhoto(value: unknown): ProductPhoto {
+  if (
+    !isRecord(value) ||
+    typeof value.secureUrl !== 'string' ||
+    typeof value.publicId !== 'string'
+  ) {
+    throw new Error('The server returned an invalid product photo.');
+  }
+  return { secureUrl: value.secureUrl, publicId: value.publicId };
+}
+
+function parseProduct(value: unknown): ProductRecord {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    typeof value.productCode !== 'string' ||
+    typeof value.name !== 'string' ||
+    !(typeof value.sourceReceiptId === 'string' || value.sourceReceiptId === null) ||
+    !(typeof value.sourceReceiptNumber === 'string' || value.sourceReceiptNumber === null) ||
+    !(typeof value.sourceTransactionId === 'string' || value.sourceTransactionId === null) ||
+    !(typeof value.originDistrict === 'string' || value.originDistrict === null) ||
+    !(typeof value.originChiefdom === 'string' || value.originChiefdom === null) ||
+    !(typeof value.originCommunity === 'string' || value.originCommunity === null) ||
+    typeof value.quantityKg !== 'number' ||
+    !Number.isFinite(value.quantityKg) ||
+    typeof value.pricePerKg !== 'number' ||
+    !Number.isFinite(value.pricePerKg) ||
+    typeof value.available !== 'boolean' ||
+    !(
+      typeof value.sourceAvailableQuantityKg === 'number' ||
+      value.sourceAvailableQuantityKg === null
+    ) ||
+    !isVerificationStatus(value.verificationStatus) ||
+    !(typeof value.rejectionReason === 'string' || value.rejectionReason === null) ||
+    !(typeof value.reviewedAt === 'string' || value.reviewedAt === null) ||
+    typeof value.createdAt !== 'string' ||
+    typeof value.updatedAt !== 'string'
+  ) {
+    throw new Error('The server returned an invalid product record.');
+  }
+  return {
+    id: value.id,
+    productCode: value.productCode,
+    name: value.name,
+    photo: parsePhoto(value.photo),
+    sourceReceiptId: value.sourceReceiptId,
+    sourceReceiptNumber: value.sourceReceiptNumber,
+    sourceTransactionId: value.sourceTransactionId,
+    originDistrict: value.originDistrict,
+    originChiefdom: value.originChiefdom,
+    originCommunity: value.originCommunity,
+    quantityKg: value.quantityKg,
+    pricePerKg: value.pricePerKg,
+    available: value.available,
+    sourceAvailableQuantityKg: value.sourceAvailableQuantityKg,
+    verificationStatus: value.verificationStatus,
+    rejectionReason: value.rejectionReason,
+    reviewedAt: value.reviewedAt,
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+  };
+}
+
+function parseSource(value: unknown): ProductInventorySource {
+  if (
+    !isRecord(value) ||
+    typeof value.receiptId !== 'string' ||
+    typeof value.receiptNumber !== 'string' ||
+    typeof value.transactionId !== 'string' ||
+    typeof value.farmerName !== 'string' ||
+    !(typeof value.farmCode === 'string' || value.farmCode === null) ||
+    !(typeof value.district === 'string' || value.district === null) ||
+    typeof value.chiefdom !== 'string' ||
+    typeof value.community !== 'string' ||
+    typeof value.availableQuantityKg !== 'number' ||
+    !Number.isFinite(value.availableQuantityKg) ||
+    value.availableQuantityKg <= 0
+  ) {
+    throw new Error('The server returned an invalid inventory source.');
+  }
+  return {
+    receiptId: value.receiptId,
+    receiptNumber: value.receiptNumber,
+    transactionId: value.transactionId,
+    farmerName: value.farmerName,
+    farmCode: value.farmCode,
+    district: value.district,
+    chiefdom: value.chiefdom,
+    community: value.community,
+    availableQuantityKg: value.availableQuantityKg,
+    photo: parsePhoto(value.photo),
+  };
+}
+
+export async function getProducts(token: string): Promise<ProductRecord[]> {
+  const payload = await requestProductJson(token, '/api/products');
+  if (!isRecord(payload) || !Array.isArray(payload.products)) {
+    throw new Error('The server returned an invalid products response.');
+  }
+  return payload.products.map(parseProduct);
+}
+
+export async function getProductInventorySources(
+  token: string,
+): Promise<ProductInventorySource[]> {
+  const payload = await requestProductJson(token, '/api/products/inventory-sources');
+  if (!isRecord(payload) || !Array.isArray(payload.sources)) {
+    throw new Error('The server returned an invalid inventory sources response.');
+  }
+  return payload.sources.map(parseSource);
+}
+
+export async function createProduct(
+  token: string,
+  input: CreateProductInput,
+): Promise<ProductRecord> {
+  const payload = await requestProductJson(token, '/api/products', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  if (!isRecord(payload) || !isRecord(payload.product)) {
+    throw new Error('The server returned an invalid product creation response.');
+  }
+  return parseProduct(payload.product);
+}
+
+export async function updateProductVerification(
+  token: string,
+  productId: string,
+  status: Exclude<ProductVerificationStatus, 'pending'>,
+  rejectionReason?: string,
+): Promise<ProductRecord> {
+  const payload = await requestProductJson(
+    token,
+    `/api/products/${encodeURIComponent(productId)}/review`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ status, rejectionReason }),
+    },
+  );
+  if (!isRecord(payload) || !isRecord(payload.product)) {
+    throw new Error('The server returned an invalid product review response.');
+  }
+  return parseProduct(payload.product);
+}
+
+export async function updateProductAvailability(
+  token: string,
+  productId: string,
+  available: boolean,
+): Promise<ProductRecord> {
+  const payload = await requestProductJson(
+    token,
+    `/api/products/${encodeURIComponent(productId)}/availability`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ available }),
+    },
+  );
+  if (!isRecord(payload) || !isRecord(payload.product)) {
+    throw new Error('The server returned an invalid product availability response.');
+  }
+  return parseProduct(payload.product);
+}
+
+export async function getMarketplaceProducts(): Promise<MarketplaceProduct[]> {
+  const apiUrl = getApiUrl();
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl}/api/marketplace/products`);
+  } catch {
+    throw new Error(`Cannot reach the Gocofa API at ${apiUrl}. Check that the server is running.`);
+  }
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message = isRecord(payload) && typeof payload.error === 'string'
+      ? payload.error
+      : 'The Marketplace catalogue could not be loaded.';
+    throw new Error(message);
+  }
+  if (!isRecord(payload) || !Array.isArray(payload.products)) {
+    throw new Error('The server returned an invalid Marketplace response.');
+  }
+  return payload.products.map((value): MarketplaceProduct => {
+    if (
+      !isRecord(value) ||
+      typeof value.productCode !== 'string' ||
+      typeof value.name !== 'string' ||
+      !(typeof value.originDistrict === 'string' || value.originDistrict === null) ||
+      !(typeof value.originChiefdom === 'string' || value.originChiefdom === null) ||
+      !(typeof value.originCommunity === 'string' || value.originCommunity === null) ||
+      typeof value.quantityKg !== 'number' ||
+      !Number.isFinite(value.quantityKg) ||
+      typeof value.pricePerKg !== 'number' ||
+      !Number.isFinite(value.pricePerKg) ||
+      typeof value.available !== 'boolean'
+    ) {
+      throw new Error('The server returned an invalid Marketplace product.');
+    }
+    return {
+      productCode: value.productCode,
+      name: value.name,
+      photo: parsePhoto(value.photo),
+      originDistrict: value.originDistrict,
+      originChiefdom: value.originChiefdom,
+      originCommunity: value.originCommunity,
+      quantityKg: value.quantityKg,
+      pricePerKg: value.pricePerKg,
+      available: value.available,
+    };
+  });
+}

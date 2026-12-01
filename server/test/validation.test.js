@@ -7,6 +7,7 @@ import {
   parseCocoaPurchaseInput,
   parseFarmInput,
   parseLoginInput,
+  parseProductInput,
   parseSignupInput,
   ValidationError,
 } from '../src/validation.js';
@@ -67,6 +68,7 @@ test('farmer registration normalizes names and validates its required profile fi
       phoneNumber: '+23276123456',
       provinceId: 1,
       chiefdomId: 7,
+      district: '  Kono District ',
       community: '  Kono ',
       profilePhotoUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/farmer.jpg',
       profilePhotoPublicId: 'farmer',
@@ -77,6 +79,7 @@ test('farmer registration normalizes names and validates its required profile fi
       phoneNumber: '+23276123456',
       provinceId: 1,
       chiefdomId: 7,
+      district: 'Kono District',
       community: 'Kono',
       profilePhotoUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/farmer.jpg',
       profilePhotoPublicId: 'farmer',
@@ -91,6 +94,7 @@ test('farmer registration rejects invalid phone, chiefdom ids, and external phot
     phoneNumber: '+23276123456',
     provinceId: 1,
     chiefdomId: 7,
+    district: 'Kono District',
     community: 'Kono',
     profilePhotoUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/farmer.jpg',
     profilePhotoPublicId: 'farmer',
@@ -105,8 +109,54 @@ test('farmer registration rejects invalid phone, chiefdom ids, and external phot
     /valid chiefdom/,
   );
   assert.throws(
+    () => parseFarmerInput({ ...validInput, district: ' ' }, 'test-cloud'),
+    /District must be between 1 and 100 characters/,
+  );
+  assert.throws(
     () => parseFarmerInput({ ...validInput, profilePhotoUrl: 'https://example.com/photo.jpg' }, 'test-cloud'),
     /valid profile photo/,
+  );
+});
+
+test('product submissions require valid availability, quantity, price, and Cloudinary photo data', () => {
+  const photo = {
+    secureUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/products/cocoa.jpg',
+    publicId: 'products/cocoa',
+  };
+  assert.deepEqual(parseProductInput({
+    name: '  Grade A   Cocoa ',
+    sourceReceiptId: null,
+    quantityKg: '15.125',
+    pricePerKg: '8.50',
+    available: true,
+    photo,
+  }, 'test-cloud'), {
+    name: 'Grade A Cocoa',
+    sourceReceiptId: null,
+    quantityKg: '15.125',
+    pricePerKg: '8.50',
+    available: true,
+    photo,
+  });
+  assert.throws(
+    () => parseProductInput({
+      name: 'Cocoa',
+      quantityKg: '15',
+      pricePerKg: '8',
+      available: true,
+      photo: null,
+    }, 'test-cloud'),
+    /valid product photo/,
+  );
+  assert.throws(
+    () => parseProductInput({
+      name: 'Cocoa',
+      quantityKg: '0',
+      pricePerKg: '8',
+      available: true,
+      photo,
+    }, 'test-cloud'),
+    /Quantity in kilograms/,
   );
 });
 

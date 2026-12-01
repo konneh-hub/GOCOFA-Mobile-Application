@@ -95,14 +95,14 @@ export const adminModules = [
     title: 'Product Management',
     description: 'Manage cocoa products and catalog details.',
     icon: 'package-variant',
-    target: { kind: 'placeholder' },
+    target: { kind: 'screen' },
   },
   {
     id: 'market-place',
     title: 'Market Place',
     description: 'Connect buyers and sellers in the cocoa market.',
     icon: 'store',
-    target: { kind: 'placeholder' },
+    target: { kind: 'screen' },
   },
   {
     id: 'customer-management',
@@ -135,6 +135,23 @@ export const adminModules = [
 ] as const satisfies readonly AdminModuleDefinition[];
 
 export type AdminModuleId = (typeof adminModules)[number]['id'];
+
+export const operationalAnalyticsModuleIds = [
+  'farmer-management',
+  'farm-gps-mapping',
+  'cocoa-purchasing',
+  'inventory-management',
+  'product-management',
+] as const;
+
+export type OperationalAnalyticsModuleId = (typeof operationalAnalyticsModuleIds)[number];
+
+export function isOperationalAnalyticsModuleId(
+  value: unknown,
+): value is OperationalAnalyticsModuleId {
+  return typeof value === 'string' &&
+    operationalAnalyticsModuleIds.some((moduleId) => moduleId === value);
+}
 
 export function getAdminModule(moduleId: unknown) {
   return typeof moduleId === 'string'

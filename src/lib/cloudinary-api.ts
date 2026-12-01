@@ -12,7 +12,7 @@ export type CloudinaryImage = {
   format: string;
 };
 
-export type ImageUploadScope = 'farmer' | 'farm' | 'purchase';
+export type ImageUploadScope = 'farmer' | 'farm' | 'purchase' | 'product';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -42,7 +42,9 @@ export async function uploadImage(
       ? '/api/media/farms/upload'
       : scope === 'purchase'
         ? '/api/media/purchases/upload'
-        : '/api/media/upload';
+        : scope === 'product'
+          ? '/api/media/products/upload'
+          : '/api/media/upload';
     response = await fetch(`${apiUrl}${uploadPath}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },

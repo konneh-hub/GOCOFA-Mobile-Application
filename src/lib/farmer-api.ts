@@ -17,6 +17,7 @@ export type FarmerRecord = {
   phoneNumber: string;
   provinceId: number;
   provinceName: string;
+  district: string | null;
   chiefdomId: number;
   chiefdomName: string;
   community: string;
@@ -36,6 +37,7 @@ export type CreateFarmerInput = {
   phoneNumber: string;
   provinceId: number;
   chiefdomId: number;
+  district: string;
   community: string;
   profilePhotoUrl: string;
   profilePhotoPublicId: string;
@@ -125,6 +127,7 @@ function parseFarmer(value: unknown): FarmerRecord {
     typeof value.phoneNumber !== 'string' ||
     typeof value.provinceId !== 'number' ||
     typeof value.provinceName !== 'string' ||
+    !(typeof value.district === 'string' || value.district === null) ||
     typeof value.chiefdomId !== 'number' ||
     typeof value.chiefdomName !== 'string' ||
     typeof value.community !== 'string' ||
@@ -144,6 +147,7 @@ function parseFarmer(value: unknown): FarmerRecord {
     phoneNumber: value.phoneNumber,
     provinceId: value.provinceId,
     provinceName: value.provinceName,
+    district: value.district,
     chiefdomId: value.chiefdomId,
     chiefdomName: value.chiefdomName,
     community: value.community,

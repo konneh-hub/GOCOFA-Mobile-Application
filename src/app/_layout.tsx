@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { Stack } from 'expo-router';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AnimatedLauncher } from '@/components/animated-launcher';
 
@@ -13,10 +14,12 @@ export default function RootLayout() {
   }, []);
 
   return (
-    <View onLayout={handleLayout} style={styles.container}>
-      <Stack screenOptions={{ headerShown: false }} />
-      <AnimatedLauncher />
-    </View>
+    <SafeAreaProvider>
+      <View onLayout={handleLayout} style={styles.container}>
+        <Stack screenOptions={{ headerShown: false }} />
+        <AnimatedLauncher />
+      </View>
+    </SafeAreaProvider>
   );
 }
 

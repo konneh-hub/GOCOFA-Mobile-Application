@@ -38,6 +38,7 @@ import {
   getAdminModule,
   getAdminModulePermissionResource,
   getAdminModuleReadPermissionKey,
+  isOperationalAnalyticsModuleId,
 } from '@/lib/admin-modules';
 import type { AdminModuleId } from '@/lib/admin-modules';
 import { AdminAnalyticsPanel } from '@/components/admin/admin-analytics';
@@ -49,6 +50,9 @@ import { FarmerManagementScreen } from '@/components/admin/farmer-management-scr
 import { FarmMappingScreen } from '@/components/admin/farm-mapping-screen';
 import { CocoaPurchasingScreen } from '@/components/admin/cocoa-purchasing-screen';
 import { InventoryManagementScreen } from '@/components/admin/inventory-management-screen';
+import { ModuleAnalyticsPanel } from '@/components/admin/module-analytics-panel';
+import { ProductManagementScreen } from '@/components/admin/product-management-screen';
+import { MarketplaceScreen } from '@/components/marketplace/marketplace-screen';
 
 type AdminView = 'dashboard' | AdminDirectoryRole | 'module';
 
@@ -523,6 +527,13 @@ export function AdminScreen({
                 />
               )}
 
+              {!error &&
+                view === 'module' &&
+                sessionToken &&
+                isOperationalAnalyticsModuleId(moduleId) && (
+                <ModuleAnalyticsPanel moduleId={moduleId} token={sessionToken} />
+              )}
+
               {!error && view === 'module' && moduleId === 'farmer-management' && sessionToken && (
                 <FarmerManagementScreen
                   canCreate={
@@ -630,6 +641,35 @@ export function AdminScreen({
 
               {!error && view === 'module' && moduleId === 'inventory-management' && sessionToken && (
                 <InventoryManagementScreen token={sessionToken} />
+              )}
+
+              {!error && view === 'module' && moduleId === 'product-management' && sessionToken && (
+                <ProductManagementScreen
+                  canCreate={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('product-management')}:create`,
+                    )
+                  }
+                  canReadInventory={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('inventory-management')}:read`,
+                    )
+                  }
+                  canUpdate={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('product-management')}:update`,
+                    )
+                  }
+                  isAdmin={isAdministrator}
+                  token={sessionToken}
+                />
+              )}
+
+              {!error && view === 'module' && moduleId === 'market-place' && (
+                <MarketplaceScreen />
               )}
 
               {!error &&

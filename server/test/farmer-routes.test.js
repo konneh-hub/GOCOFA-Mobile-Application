@@ -58,7 +58,17 @@ function createMemoryPool() {
         return { rowCount: rows.length, rows };
       }
       if (sql.includes('WITH selected AS') && sql.includes('INSERT INTO farmers')) {
-        const [fullName, phoneNumber, provinceId, chiefdomId, community, photoUrl, publicId, cooperativeName] = values;
+        const [
+          fullName,
+          phoneNumber,
+          provinceId,
+          chiefdomId,
+          district,
+          community,
+          photoUrl,
+          publicId,
+          cooperativeName,
+        ] = values;
         const province = provinceRows.find((item) => item.id === provinceId);
         const chiefdom = chiefdomRows.find(
           (item) => item.id === chiefdomId && item.province_id === provinceId,
@@ -72,6 +82,7 @@ function createMemoryPool() {
           province_name: province.name,
           chiefdom_id: chiefdomId,
           chiefdom_name: chiefdom.name,
+          district,
           community,
           profile_photo_url: photoUrl,
           profile_photo_public_id: publicId,
@@ -108,6 +119,7 @@ function createMemoryPool() {
           phoneNumber,
           provinceId,
           chiefdomId,
+          district,
           community,
           photoUrl,
           publicId,
@@ -126,6 +138,7 @@ function createMemoryPool() {
           province_name: province.name,
           chiefdom_id: chiefdomId,
           chiefdom_name: chiefdom.name,
+          district,
           community,
           profile_photo_url: photoUrl,
           profile_photo_public_id: publicId,
@@ -188,6 +201,7 @@ const validFarmer = {
   phoneNumber: '+23276123456',
   provinceId: 1,
   chiefdomId: 10,
+  district: 'Kono District',
   community: 'Kono',
   profilePhotoUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/farmer.jpg',
   profilePhotoPublicId: 'farmer',
@@ -254,6 +268,7 @@ test('farmer creation validates province-chiefdom membership and saves authorize
     provinceName: 'Eastern Province',
     chiefdomId: 10,
     chiefdomName: 'Dama',
+    district: 'Kono District',
     community: 'Kono',
     profilePhotoUrl: validFarmer.profilePhotoUrl,
     profilePhotoPublicId: 'farmer',
@@ -373,6 +388,7 @@ test('farmer update and delete routes enforce module permissions', async (contex
   assert.equal(updated.status, 200);
   const updatedFarmer = (await updated.json()).farmer;
   assert.equal(updatedFarmer.fullName, 'Ada Updated');
+  assert.equal(updatedFarmer.district, 'Kono District');
   assert.equal(updatedFarmer.community, 'New Community');
   assert.equal(updatedFarmer.verificationStatus, 'pending');
   assert.equal(updatedFarmer.rejectionReason, null);

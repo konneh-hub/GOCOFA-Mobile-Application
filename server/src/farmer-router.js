@@ -67,7 +67,7 @@ router.get(
 router.get('/', requirePermission(moduleResource, 'read'), cacheResponse(), async (request, response) => {
   const result = await request.app.locals.pool.query(
     `SELECT farmers.id, farmers.full_name, farmers.phone_number,
-            farmers.community, farmers.profile_photo_url,
+            farmers.district, farmers.community, farmers.profile_photo_url,
             farmers.profile_photo_public_id, farmers.cooperative_name,
             farmers.created_at, farmers.updated_at, farmers.verification_status,
             CASE WHEN EXISTS (
@@ -127,6 +127,7 @@ router.put('/:farmerId/review', requireAdmin, async (request, response) => {
            reviewed_at = NOW()
        WHERE id = $1
        RETURNING id, full_name, phone_number, province_id, chiefdom_id, community,
+                 district,
                  profile_photo_url, profile_photo_public_id, cooperative_name,
                  created_at, updated_at, verification_status, rejection_reason
      )
@@ -164,12 +165,12 @@ router.post('/', requirePermission(moduleResource, 'create'), async (request, re
      ),
      inserted AS (
        INSERT INTO farmers (
-         full_name, phone_number, province_id, chiefdom_id, community,
+         full_name, phone_number, province_id, chiefdom_id, district, community,
          profile_photo_url, profile_photo_public_id, cooperative_name, registered_by
        )
-       SELECT $1, $2, selected.province_id, selected.chiefdom_id, $5, $6, $7, $8, $9
+       SELECT $1, $2, selected.province_id, selected.chiefdom_id, $5, $6, $7, $8, $9, $10
        FROM selected
-       RETURNING id, full_name, phone_number, province_id, chiefdom_id, community,
+       RETURNING id, full_name, phone_number, province_id, chiefdom_id, district, community,
                  profile_photo_url, profile_photo_public_id, cooperative_name,
                  created_at, updated_at, verification_status, rejection_reason
      )
@@ -184,6 +185,7 @@ router.post('/', requirePermission(moduleResource, 'create'), async (request, re
       input.phoneNumber,
       input.provinceId,
       input.chiefdomId,
+      input.district,
       input.community,
       input.profilePhotoUrl,
       input.profilePhotoPublicId,
@@ -229,10 +231,11 @@ router.put('/:farmerId', requirePermission(moduleResource, 'update'), async (req
            phone_number = $3,
            province_id = selected.province_id,
            chiefdom_id = selected.chiefdom_id,
-           community = $6,
-           profile_photo_url = $7,
-           profile_photo_public_id = $8,
-           cooperative_name = $9,
+           district = $6,
+           community = $7,
+           profile_photo_url = $8,
+           profile_photo_public_id = $9,
+           cooperative_name = $10,
            verification_status = 'pending',
            rejection_reason = NULL,
            reviewed_by = NULL,
@@ -240,7 +243,7 @@ router.put('/:farmerId', requirePermission(moduleResource, 'update'), async (req
        FROM selected
        WHERE farmers.id = $1
        RETURNING farmers.id, farmers.full_name, farmers.phone_number, farmers.province_id,
-                 farmers.chiefdom_id, farmers.community, farmers.profile_photo_url,
+                 farmers.chiefdom_id, farmers.district, farmers.community, farmers.profile_photo_url,
                  farmers.profile_photo_public_id, farmers.cooperative_name,
                  farmers.created_at, farmers.updated_at,
                  farmers.verification_status, farmers.rejection_reason
@@ -257,6 +260,7 @@ router.put('/:farmerId', requirePermission(moduleResource, 'update'), async (req
       input.phoneNumber,
       input.provinceId,
       input.chiefdomId,
+      input.district,
       input.community,
       input.profilePhotoUrl,
       input.profilePhotoPublicId,
@@ -302,6 +306,7 @@ function toFarmerResponse(farmer) {
     provinceName: farmer.province_name,
     chiefdomId: farmer.chiefdom_id,
     chiefdomName: farmer.chiefdom_name,
+    district: farmer.district,
     community: farmer.community,
     profilePhotoUrl: farmer.profile_photo_url,
     profilePhotoPublicId: farmer.profile_photo_public_id,

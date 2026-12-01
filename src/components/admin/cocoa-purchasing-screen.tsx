@@ -196,6 +196,7 @@ export function CocoaPurchasingScreen({
   const [selectedChiefdomId, setSelectedChiefdomId] = useState<number | null>(null);
   const [newFarmerName, setNewFarmerName] = useState('');
   const [newFarmerPhone, setNewFarmerPhone] = useState('');
+  const [newFarmerDistrict, setNewFarmerDistrict] = useState('');
   const [newFarmerCommunity, setNewFarmerCommunity] = useState('');
   const [newFarmerCooperative, setNewFarmerCooperative] = useState('');
   const [newFarmerPhoto, setNewFarmerPhoto] = useState<PurchasePhoto | null>(null);
@@ -347,7 +348,7 @@ export function CocoaPurchasingScreen({
   };
 
   const registerFarmer = async () => {
-    if (!selectedProvinceId || !selectedChiefdomId || !newFarmerPhoto) {
+    if (!selectedProvinceId || !selectedChiefdomId || !newFarmerDistrict.trim() || !newFarmerPhoto) {
       setFormError('Complete the farmer location details and upload a profile photo.');
       return;
     }
@@ -359,6 +360,7 @@ export function CocoaPurchasingScreen({
         phoneNumber: newFarmerPhone,
         provinceId: selectedProvinceId,
         chiefdomId: selectedChiefdomId,
+        district: newFarmerDistrict,
         community: newFarmerCommunity,
         cooperativeName: newFarmerCooperative,
         profilePhotoUrl: newFarmerPhoto.secureUrl,
@@ -370,6 +372,7 @@ export function CocoaPurchasingScreen({
       setFarmerSearch('');
       setNewFarmerName('');
       setNewFarmerPhone('');
+      setNewFarmerDistrict('');
       setNewFarmerCommunity('');
       setNewFarmerCooperative('');
       setNewFarmerPhoto(null);
@@ -749,6 +752,14 @@ export function CocoaPurchasingScreen({
                     }))}
                     placeholder={chiefdomsLoading ? 'Loading chiefdoms…' : 'Select chiefdom'}
                     value={selectedChiefdomId}
+                  />
+                  <TextInput
+                    autoCapitalize="words"
+                    maxLength={100}
+                    onChangeText={setNewFarmerDistrict}
+                    placeholder="District"
+                    style={styles.input}
+                    value={newFarmerDistrict}
                   />
                   <TextInput
                     autoCapitalize="words"

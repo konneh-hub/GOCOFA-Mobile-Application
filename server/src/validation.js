@@ -98,6 +98,7 @@ export function parseFarmerInput(value, cloudName) {
     : '';
   const phoneNumber = typeof body.phoneNumber === 'string' ? body.phoneNumber.trim() : '';
   const community = typeof body.community === 'string' ? body.community.trim() : '';
+  const district = typeof body.district === 'string' ? body.district.trim() : '';
   const cooperativeName = typeof body.cooperativeName === 'string'
     ? body.cooperativeName.trim()
     : '';
@@ -124,6 +125,9 @@ export function parseFarmerInput(value, cloudName) {
   }
   if (community.length === 0 || community.length > 160) {
     throw new ValidationError('Community must be between 1 and 160 characters.');
+  }
+  if (district.length === 0 || district.length > 100) {
+    throw new ValidationError('District must be between 1 and 100 characters.');
   }
   if (cooperativeName.length === 0 || cooperativeName.length > 160) {
     throw new ValidationError('Cooperative must be between 1 and 160 characters.');
@@ -153,6 +157,7 @@ export function parseFarmerInput(value, cloudName) {
     phoneNumber,
     provinceId,
     chiefdomId,
+    district,
     community,
     cooperativeName,
     profilePhotoUrl,
@@ -162,6 +167,39 @@ export function parseFarmerInput(value, cloudName) {
 
 export function parseFarmerReviewInput(value) {
   return parseVerificationInput(value);
+}
+
+export function parseProductInput(value, cloudName) {
+  const body = requireRecord(value);
+  const name = typeof body.name === 'string'
+    ? body.name.trim().replace(/\s+/g, ' ')
+    : '';
+  const sourceReceiptId = body.sourceReceiptId === undefined || body.sourceReceiptId === null
+    ? null
+    : typeof body.sourceReceiptId === 'string'
+      ? body.sourceReceiptId.trim()
+      : '';
+  if (name.length === 0 || name.length > 120) {
+    throw new ValidationError('Product name must be between 1 and 120 characters.');
+  }
+  if (sourceReceiptId !== null && !isValidUuid(sourceReceiptId)) {
+    throw new ValidationError('Select a valid inventory source.');
+  }
+  if (typeof body.available !== 'boolean') {
+    throw new ValidationError('Choose whether this product is available.');
+  }
+  const quantityKg = parsePurchaseDecimal(body.quantityKg, 'Quantity in kilograms', 11, 3);
+  const pricePerKg = parsePurchaseDecimal(body.pricePerKg, 'Price per kilogram', 10, 2);
+
+  let photo = null;
+  if (sourceReceiptId === null) {
+    if (!cloudName || !/^[a-z0-9-]+$/i.test(cloudName)) {
+      throw new ValidationError('Cloudinary image uploads are not configured on the server.');
+    }
+    photo = parseCloudinaryImage(body.photo, cloudName, 'Upload a valid product photo.');
+  }
+
+  return { name, sourceReceiptId, quantityKg, pricePerKg, available: body.available, photo };
 }
 
 export function parseCocoaPurchaseInput(value, cloudName) {

@@ -236,6 +236,13 @@ export function AuthScreen({ mode }: AuthScreenProps) {
                 </Link>
               </View>
             </AuthEntrance>
+            <AuthEntrance delay={220}>
+              <Link asChild href="/marketplace">
+                <Pressable accessibilityRole="link" style={styles.marketplaceLink}>
+                  <Text style={styles.marketplaceLinkText}>Browse the cocoa marketplace</Text>
+                </Pressable>
+              </Link>
+            </AuthEntrance>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -328,6 +335,15 @@ const styles = StyleSheet.create({
   },
   footerLink: {
     color: '#123C91',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  marketplaceLink: {
+    alignSelf: 'center',
+    paddingVertical: 15,
+  },
+  marketplaceLinkText: {
+    color: '#087443',
     fontSize: 14,
     fontWeight: '700',
   },

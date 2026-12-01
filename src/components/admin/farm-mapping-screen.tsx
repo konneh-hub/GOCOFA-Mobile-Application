@@ -106,6 +106,7 @@ export function FarmMappingScreen({
   const [selectedChiefdomId, setSelectedChiefdomId] = useState<number | null>(null);
   const [newFarmerName, setNewFarmerName] = useState('');
   const [newFarmerPhone, setNewFarmerPhone] = useState('');
+  const [newFarmerDistrict, setNewFarmerDistrict] = useState('');
   const [newFarmerCommunity, setNewFarmerCommunity] = useState('');
   const [newFarmerCooperative, setNewFarmerCooperative] = useState('');
   const [newFarmerPhoto, setNewFarmerPhoto] = useState<
@@ -305,6 +306,7 @@ export function FarmMappingScreen({
         phoneNumber: newFarmerPhone,
         provinceId: selectedProvinceId,
         chiefdomId: selectedChiefdomId,
+        district: newFarmerDistrict,
         community: newFarmerCommunity,
         cooperativeName: newFarmerCooperative,
         profilePhotoUrl: newFarmerPhoto.secureUrl,
@@ -315,6 +317,7 @@ export function FarmMappingScreen({
       setIsFarmerFormOpen(false);
       setNewFarmerName('');
       setNewFarmerPhone('');
+      setNewFarmerDistrict('');
       setNewFarmerCommunity('');
       setNewFarmerCooperative('');
       setNewFarmerPhoto(null);
@@ -595,6 +598,12 @@ export function FarmMappingScreen({
                     label: chiefdom.name,
                   }))}
                   value={selectedChiefdomId}
+                />
+                <TextInput
+                  onChangeText={setNewFarmerDistrict}
+                  placeholder="District"
+                  style={styles.input}
+                  value={newFarmerDistrict}
                 />
                 <TextInput
                   onChangeText={setNewFarmerCommunity}
