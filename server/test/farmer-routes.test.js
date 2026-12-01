@@ -77,6 +77,7 @@ function createMemoryPool() {
           profile_photo_public_id: publicId,
           cooperative_name: cooperativeName,
           created_at: '2026-01-01T00:00:00.000Z',
+          updated_at: '2026-01-01T00:00:00.000Z',
           verification_status: 'pending',
           rejection_reason: null,
           reviewed_by: null,
@@ -258,6 +259,7 @@ test('farmer creation validates province-chiefdom membership and saves authorize
     profilePhotoPublicId: 'farmer',
     cooperativeName: 'Cocoa Co-op',
     createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
     verificationStatus: 'pending',
     rejectionReason: null,
   });

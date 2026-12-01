@@ -5,6 +5,8 @@ export type AuthUser = {
   phone: string | null;
   role: string;
   permissions: string[];
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type AuthSession = {
@@ -41,6 +43,8 @@ function parseUser(value: unknown): AuthUser {
     !(typeof value.email === 'string' || value.email === null) ||
     !(typeof value.phone === 'string' || value.phone === null) ||
     typeof value.role !== 'string' ||
+    typeof value.createdAt !== 'string' ||
+    typeof value.updatedAt !== 'string' ||
     (value.permissions !== undefined &&
       (!Array.isArray(value.permissions) ||
         value.permissions.some((permission) => typeof permission !== 'string')))
@@ -55,6 +59,8 @@ function parseUser(value: unknown): AuthUser {
     phone: value.phone,
     role: value.role,
     permissions: Array.isArray(value.permissions) ? value.permissions : [],
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
   };
 }
 

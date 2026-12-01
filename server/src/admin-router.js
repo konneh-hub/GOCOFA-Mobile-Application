@@ -28,7 +28,7 @@ router.post('/users', async (request, response) => {
     result = await request.app.locals.pool.query(
       `INSERT INTO users (full_name, email, phone, password_hash, role_id)
        VALUES ($1, $2, $3, $4, (SELECT id FROM roles WHERE name = $5))
-       RETURNING id, full_name, email, phone`,
+       RETURNING id, full_name, email, phone, created_at, updated_at`,
       [input.fullName, input.email, input.phone, passwordHash, input.role],
     );
   } catch (error) {
@@ -52,6 +52,8 @@ router.post('/users', async (request, response) => {
       email: user.email,
       phone: user.phone,
       role: input.role,
+      createdAt: user.created_at,
+      updatedAt: user.updated_at,
     },
   });
 });
@@ -115,6 +117,7 @@ router.get('/users', async (request, response) => {
   const roles = role === undefined ? allowedRoles : [role];
   const result = await request.app.locals.pool.query(
     `SELECT users.id, users.full_name, users.email, users.phone,
+            users.created_at, users.updated_at,
             roles.name AS role_name
      FROM users
      JOIN roles ON roles.id = users.role_id
@@ -129,6 +132,8 @@ router.get('/users', async (request, response) => {
       email: user.email,
       phone: user.phone,
       role: user.role_name,
+      createdAt: user.created_at,
+      updatedAt: user.updated_at,
     })),
   });
 });
@@ -154,7 +159,8 @@ router.put('/users/:userId/role', async (request, response) => {
      WHERE target.id = $1::uuid
        AND target_role.name = $2
        AND target.role_id <> (SELECT id FROM roles WHERE name = 'admin')
-     RETURNING target.id, target.full_name, target.email, target.phone`,
+     RETURNING target.id, target.full_name, target.email, target.phone,
+               target.created_at, target.updated_at`,
     [userId, role],
   );
   if (result.rowCount === 0) {
@@ -171,6 +177,8 @@ router.put('/users/:userId/role', async (request, response) => {
       email: user.email,
       phone: user.phone,
       role,
+      createdAt: user.created_at,
+      updatedAt: user.updated_at,
     },
   });
 });

@@ -69,7 +69,7 @@ router.get('/', requirePermission(moduleResource, 'read'), cacheResponse(), asyn
     `SELECT farmers.id, farmers.full_name, farmers.phone_number,
             farmers.community, farmers.profile_photo_url,
             farmers.profile_photo_public_id, farmers.cooperative_name,
-            farmers.created_at, farmers.verification_status,
+            farmers.created_at, farmers.updated_at, farmers.verification_status,
             CASE WHEN EXISTS (
               SELECT 1
               FROM users AS viewer
@@ -128,7 +128,7 @@ router.put('/:farmerId/review', requireAdmin, async (request, response) => {
        WHERE id = $1
        RETURNING id, full_name, phone_number, province_id, chiefdom_id, community,
                  profile_photo_url, profile_photo_public_id, cooperative_name,
-                 created_at, verification_status, rejection_reason
+                 created_at, updated_at, verification_status, rejection_reason
      )
      SELECT updated.*, provinces.name AS province_name, chiefdoms.name AS chiefdom_name
      FROM updated
@@ -171,7 +171,7 @@ router.post('/', requirePermission(moduleResource, 'create'), async (request, re
        FROM selected
        RETURNING id, full_name, phone_number, province_id, chiefdom_id, community,
                  profile_photo_url, profile_photo_public_id, cooperative_name,
-                 created_at, verification_status, rejection_reason
+                 created_at, updated_at, verification_status, rejection_reason
      )
      SELECT inserted.*, provinces.name AS province_name, chiefdoms.name AS chiefdom_name
      FROM inserted
@@ -241,7 +241,8 @@ router.put('/:farmerId', requirePermission(moduleResource, 'update'), async (req
        WHERE farmers.id = $1
        RETURNING farmers.id, farmers.full_name, farmers.phone_number, farmers.province_id,
                  farmers.chiefdom_id, farmers.community, farmers.profile_photo_url,
-                 farmers.profile_photo_public_id, farmers.cooperative_name, farmers.created_at,
+                 farmers.profile_photo_public_id, farmers.cooperative_name,
+                 farmers.created_at, farmers.updated_at,
                  farmers.verification_status, farmers.rejection_reason
      )
      SELECT updated.*, provinces.name AS province_name, chiefdoms.name AS chiefdom_name
@@ -306,6 +307,7 @@ function toFarmerResponse(farmer) {
     profilePhotoPublicId: farmer.profile_photo_public_id,
     cooperativeName: farmer.cooperative_name,
     createdAt: farmer.created_at,
+    updatedAt: farmer.updated_at,
     verificationStatus: farmer.verification_status,
     rejectionReason: farmer.rejection_reason,
   };

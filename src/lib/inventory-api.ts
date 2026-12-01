@@ -1,0 +1,133 @@
+import { AuthApiError } from './auth-api';
+import type { CocoaPurchasePhoto } from './cocoa-purchasing-api';
+
+export type InventoryReceipt = {
+  id: string;
+  purchaseId: string;
+  receivedBy: string | null;
+  receivedAt: string;
+  transactionId: string;
+  farmerId: string;
+  farmerName: string;
+  farmId: string | null;
+  farmCode: string | null;
+  costPerKg: number;
+  quantityKg: number;
+  totalCost: number;
+  latitude: number;
+  longitude: number;
+  locationCapturedAt: string;
+  photos: CocoaPurchasePhoto[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type InventorySummary = {
+  receipts: InventoryReceipt[];
+  totalQuantityKg: number;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export async function getInventoryReceipts(token: string): Promise<InventorySummary> {
+  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
+  if (!apiUrl) throw new Error('Set EXPO_PUBLIC_API_URL in the app environment.');
+
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl}/api/inventory`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    throw new Error(`Cannot reach the Gocofa API at ${apiUrl}. Check that the server is running.`);
+  }
+
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message = isRecord(payload) && typeof payload.error === 'string'
+      ? payload.error
+      : 'Inventory could not be loaded.';
+    throw new AuthApiError(message, response.status);
+  }
+  if (
+    !isRecord(payload) ||
+    !Array.isArray(payload.receipts) ||
+    typeof payload.totalQuantityKg !== 'number' ||
+    !Number.isFinite(payload.totalQuantityKg)
+  ) {
+    throw new Error('The server returned an invalid inventory response.');
+  }
+
+  const receipts = payload.receipts.map((value): InventoryReceipt => {
+    if (
+      !isRecord(value) ||
+      typeof value.id !== 'string' ||
+      typeof value.purchaseId !== 'string' ||
+      !(typeof value.receivedBy === 'string' || value.receivedBy === null) ||
+      typeof value.receivedAt !== 'string' ||
+      typeof value.transactionId !== 'string' ||
+      typeof value.farmerId !== 'string' ||
+      typeof value.farmerName !== 'string' ||
+      !(typeof value.farmId === 'string' || value.farmId === null) ||
+      !(typeof value.farmCode === 'string' || value.farmCode === null) ||
+      typeof value.costPerKg !== 'number' ||
+      !Number.isFinite(value.costPerKg) ||
+      typeof value.quantityKg !== 'number' ||
+      !Number.isFinite(value.quantityKg) ||
+      typeof value.totalCost !== 'number' ||
+      !Number.isFinite(value.totalCost) ||
+      typeof value.latitude !== 'number' ||
+      !Number.isFinite(value.latitude) ||
+      typeof value.longitude !== 'number' ||
+      !Number.isFinite(value.longitude) ||
+      typeof value.locationCapturedAt !== 'string' ||
+      !Array.isArray(value.photos) ||
+      typeof value.createdAt !== 'string' ||
+      typeof value.updatedAt !== 'string'
+    ) {
+      throw new Error('The server returned an invalid inventory receipt.');
+    }
+
+    return {
+      id: value.id,
+      purchaseId: value.purchaseId,
+      receivedBy: value.receivedBy,
+      receivedAt: value.receivedAt,
+      transactionId: value.transactionId,
+      farmerId: value.farmerId,
+      farmerName: value.farmerName,
+      farmId: value.farmId,
+      farmCode: value.farmCode,
+      costPerKg: value.costPerKg,
+      quantityKg: value.quantityKg,
+      totalCost: value.totalCost,
+      latitude: value.latitude,
+      longitude: value.longitude,
+      locationCapturedAt: value.locationCapturedAt,
+      photos: value.photos.map((photo) => {
+        if (
+          !isRecord(photo) ||
+          typeof photo.secureUrl !== 'string' ||
+          typeof photo.publicId !== 'string' ||
+          typeof photo.createdAt !== 'string' ||
+          typeof photo.updatedAt !== 'string'
+        ) {
+          throw new Error('The server returned an invalid inventory photo.');
+        }
+        return {
+          ...(typeof photo.id === 'string' ? { id: photo.id } : {}),
+          secureUrl: photo.secureUrl,
+          publicId: photo.publicId,
+          createdAt: photo.createdAt,
+          updatedAt: photo.updatedAt,
+        };
+      }),
+      createdAt: value.createdAt,
+      updatedAt: value.updatedAt,
+    };
+  });
+
+  return { receipts, totalQuantityKg: payload.totalQuantityKg };
+}

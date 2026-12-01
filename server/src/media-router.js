@@ -137,6 +137,12 @@ router.post(
   upload.single('file'),
   uploadHandler('gocofa/farms'),
 );
+router.post(
+  '/purchases/upload',
+  requireAnyPermission('module_cocoa_purchasing', ['create', 'update']),
+  upload.single('file'),
+  uploadHandler('gocofa/cocoa-purchases'),
+);
 
 router.use((error, _request, response, next) => {
   if (!(error instanceof multer.MulterError)) {

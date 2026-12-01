@@ -15,6 +15,7 @@ const adminId = '00000000-0000-4000-8000-000000000001';
 const agentRoleId = '00000000-0000-4000-8000-000000000002';
 const agentUserId = '00000000-0000-4000-8000-000000000003';
 const standardUserId = '00000000-0000-4000-8000-000000000004';
+const timestamp = '2026-01-01T00:00:00.000Z';
 const agentDirectory = [
   {
     id: agentUserId,
@@ -22,6 +23,8 @@ const agentDirectory = [
     email: 'agent@example.com',
     phone: null,
     role_name: 'agent',
+    created_at: timestamp,
+    updated_at: timestamp,
   },
 ];
 const permissions = [
@@ -64,6 +67,8 @@ function createMemoryPool() {
       email: 'user@example.com',
       phone: null,
       role_name: 'user',
+      created_at: timestamp,
+      updated_at: timestamp,
     },
   ];
   const rolePermissions = new Map([
@@ -129,6 +134,8 @@ function createMemoryPool() {
           phone,
           password_hash: passwordHash,
           role_name: role,
+          created_at: timestamp,
+          updated_at: timestamp,
         };
         directoryUsers.push(user);
         userRoles.set(user.id, role);
@@ -139,6 +146,8 @@ function createMemoryPool() {
             full_name: fullName,
             email,
             phone,
+            created_at: user.created_at,
+            updated_at: user.updated_at,
           }],
         };
       }
@@ -152,6 +161,7 @@ function createMemoryPool() {
 
         userRoles.set(userId, role);
         user.role_name = role;
+        user.updated_at = new Date().toISOString();
         return {
           rowCount: 1,
           rows: [{
@@ -159,6 +169,8 @@ function createMemoryPool() {
             full_name: user.full_name,
             email: user.email,
             phone: user.phone,
+            created_at: user.created_at,
+            updated_at: user.updated_at,
           }],
         };
       }
@@ -299,6 +311,8 @@ test('admins can list users by role and invalid roles are rejected', async (cont
       email: 'agent@example.com',
       phone: null,
       role: 'agent',
+      createdAt: timestamp,
+      updatedAt: timestamp,
     },
   ]);
 
@@ -390,6 +404,8 @@ test('admins can create users with a supported role and unique sign-in contact',
     email: 'officer@example.com',
     phone: null,
     role: 'field_officer',
+    createdAt: timestamp,
+    updatedAt: timestamp,
   });
   assert.equal('password_hash' in payload.user, false);
   assert.match(pool.users.at(-1).password_hash, /^\$2[aby]\$/);

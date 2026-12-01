@@ -8,6 +8,8 @@ export type AdminDirectoryUser = {
   email: string | null;
   phone: string | null;
   role: AdminDirectoryRole;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type AdminAnalytics = {
@@ -60,7 +62,9 @@ function parseAdminDirectoryUser(value: unknown): AdminDirectoryUser {
     typeof value.fullName !== 'string' ||
     !(typeof value.email === 'string' || value.email === null) ||
     !(typeof value.phone === 'string' || value.phone === null) ||
-    !isAdminDirectoryRole(value.role)
+    !isAdminDirectoryRole(value.role) ||
+    typeof value.createdAt !== 'string' ||
+    typeof value.updatedAt !== 'string'
   ) {
     throw new Error('The server returned an invalid directory entry.');
   }
@@ -71,6 +75,8 @@ function parseAdminDirectoryUser(value: unknown): AdminDirectoryUser {
     email: value.email,
     phone: value.phone,
     role: value.role,
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
   };
 }
 

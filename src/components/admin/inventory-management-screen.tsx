@@ -1,0 +1,222 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
+
+import { getInventoryReceipts } from '@/lib/inventory-api';
+import type { InventoryReceipt } from '@/lib/inventory-api';
+
+const colors = {
+  blue: '#123C91',
+  dark: '#17243A',
+  muted: '#68758A',
+  border: '#D9E1ED',
+  white: '#FFFFFF',
+  green: '#087443',
+  paleGreen: '#E8F5EE',
+  paleBlue: '#EEF3FB',
+  red: '#B42318',
+};
+
+function formatAmount(amount: number) {
+  return `Le ${amount.toLocaleString('en-SL', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function formatTimestamp(value: string) {
+  return new Date(value).toLocaleString();
+}
+
+export function InventoryManagementScreen({ token }: { token: string }) {
+  const [receipts, setReceipts] = useState<InventoryReceipt[]>([]);
+  const [totalQuantityKg, setTotalQuantityKg] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const loadInventory = useCallback(async (refresh = false) => {
+    if (refresh) setIsRefreshing(true);
+    else setIsLoading(true);
+    setError(null);
+    try {
+      const inventory = await getInventoryReceipts(token);
+      setReceipts(inventory.receipts);
+      setTotalQuantityKg(inventory.totalQuantityKg);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load inventory.');
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void Promise.resolve().then(() => loadInventory());
+  }, [loadInventory]);
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.summaryCard}>
+        <View style={styles.summaryIcon}>
+          <MaterialDesignIcons color={colors.green} name="warehouse" size={24} />
+        </View>
+        <View style={styles.summaryCopy}>
+          <Text style={styles.summaryLabel}>Verified cocoa stock</Text>
+          <Text style={styles.summaryValue}>
+            {totalQuantityKg.toLocaleString(undefined, { maximumFractionDigits: 3 })} kg
+          </Text>
+          <Text style={styles.summaryMeta}>{receipts.length} verified purchase receipts</Text>
+        </View>
+      </View>
+
+      {error && (
+        <View accessibilityLiveRegion="polite" style={styles.errorPanel}>
+          <Text style={styles.errorText}>{error}</Text>
+          <Pressable accessibilityRole="button" onPress={() => void loadInventory(true)}>
+            <Text style={styles.retryText}>Try again</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {isLoading ? (
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.blue} size="large" />
+        </View>
+      ) : receipts.length === 0 ? (
+        <View style={styles.emptyState}>
+          <MaterialDesignIcons color={colors.muted} name="package-variant-closed" size={32} />
+          <Text style={styles.emptyTitle}>No verified cocoa in inventory</Text>
+          <Text style={styles.emptyDescription}>
+            Cocoa appears here automatically after an administrator verifies a purchase.
+          </Text>
+        </View>
+      ) : (
+        <ScrollView
+          contentContainerStyle={styles.receiptList}
+          refreshControl={
+            <RefreshControl
+              onRefresh={() => void loadInventory(true)}
+              refreshing={isRefreshing}
+              tintColor={colors.blue}
+            />
+          }>
+          {receipts.map((receipt) => (
+            <View key={receipt.id} style={styles.receiptCard}>
+              <View style={styles.receiptHeader}>
+                <View style={styles.headerCopy}>
+                  <Text style={styles.transactionId}>{receipt.transactionId}</Text>
+                  <Text style={styles.farmerName}>{receipt.farmerName}</Text>
+                </View>
+                <View style={styles.verifiedBadge}>
+                  <Text style={styles.verifiedLabel}>Verified</Text>
+                </View>
+              </View>
+              <View style={styles.receiptDetails}>
+                <Text style={styles.detailText}>
+                  Farm: {receipt.farmCode ?? 'Not linked'}
+                </Text>
+                <Text style={styles.detailText}>
+                  Received: {receipt.quantityKg.toLocaleString()} kg
+                </Text>
+                <Text style={styles.detailText}>
+                  Cost: {formatAmount(receipt.totalCost)} ({formatAmount(receipt.costPerKg)} / kg)
+                </Text>
+                <Text style={styles.detailText}>
+                  Location: {receipt.latitude.toFixed(5)}, {receipt.longitude.toFixed(5)}
+                </Text>
+                <Text style={styles.timestamp}>
+                  Verified {formatTimestamp(receipt.receivedAt)}
+                </Text>
+                <Text style={styles.timestamp}>
+                  Receipt recorded {formatTimestamp(receipt.createdAt)}
+                </Text>
+              </View>
+              <ScrollView horizontal contentContainerStyle={styles.photoStrip} showsHorizontalScrollIndicator={false}>
+                {receipt.photos.map((photo) => (
+                  <Image
+                    accessibilityLabel="Verified cocoa purchase photo"
+                    key={photo.publicId}
+                    source={{ uri: photo.secureUrl }}
+                    style={styles.inventoryPhoto}
+                  />
+                ))}
+              </ScrollView>
+            </View>
+          ))}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { gap: 14 },
+  summaryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 16,
+    backgroundColor: colors.white,
+  },
+  summaryIcon: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 13,
+    backgroundColor: colors.paleGreen,
+  },
+  summaryCopy: { flex: 1, gap: 2 },
+  summaryLabel: { color: colors.muted, fontSize: 13 },
+  summaryValue: { color: colors.dark, fontSize: 22, fontWeight: '800' },
+  summaryMeta: { color: colors.green, fontSize: 12, fontWeight: '700' },
+  loading: { minHeight: 160, alignItems: 'center', justifyContent: 'center' },
+  errorPanel: { gap: 6, padding: 13, borderRadius: 12, backgroundColor: '#FDEDEC' },
+  errorText: { color: colors.red, fontSize: 13, lineHeight: 19 },
+  retryText: { color: colors.blue, fontSize: 13, fontWeight: '700' },
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    padding: 22,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 16,
+    backgroundColor: colors.white,
+  },
+  emptyTitle: { color: colors.dark, fontSize: 16, fontWeight: '700' },
+  emptyDescription: { color: colors.muted, fontSize: 13, lineHeight: 19, textAlign: 'center' },
+  receiptList: { gap: 11, paddingBottom: 14 },
+  receiptCard: {
+    gap: 12,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 15,
+    backgroundColor: colors.white,
+  },
+  receiptHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
+  headerCopy: { flex: 1, gap: 4 },
+  transactionId: { color: colors.blue, fontSize: 15, fontWeight: '800' },
+  farmerName: { color: colors.dark, fontSize: 14, fontWeight: '700' },
+  verifiedBadge: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 20, backgroundColor: colors.paleGreen },
+  verifiedLabel: { color: colors.green, fontSize: 11, fontWeight: '800' },
+  receiptDetails: { gap: 5, padding: 11, borderRadius: 11, backgroundColor: colors.paleBlue },
+  detailText: { color: colors.dark, fontSize: 12, lineHeight: 18 },
+  timestamp: { color: colors.muted, fontSize: 11 },
+  photoStrip: { gap: 7 },
+  inventoryPhoto: { width: 52, height: 52, borderRadius: 8, backgroundColor: colors.paleBlue },
+});

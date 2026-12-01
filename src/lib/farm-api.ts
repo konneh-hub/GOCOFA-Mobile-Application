@@ -9,6 +9,8 @@ export type FarmPhoto = {
   id?: string;
   secureUrl: string;
   publicId: string;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type FarmVerificationStatus = 'pending' | 'verified' | 'rejected';
@@ -100,6 +102,8 @@ function parsePhoto(value: unknown): FarmPhoto {
     ...(typeof value.id === 'string' ? { id: value.id } : {}),
     secureUrl: value.secureUrl,
     publicId: value.publicId,
+    ...(typeof value.createdAt === 'string' ? { createdAt: value.createdAt } : {}),
+    ...(typeof value.updatedAt === 'string' ? { updatedAt: value.updatedAt } : {}),
   };
 }
 

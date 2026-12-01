@@ -25,10 +25,20 @@ function createMemoryPool() {
           phone,
           password_hash: passwordHash,
           role_name: 'user',
+          created_at: '2026-01-01T00:00:00.000Z',
+          updated_at: '2026-01-01T00:00:00.000Z',
         };
         users.push(user);
         return {
-          rows: [{ id: user.id, full_name: fullName, email, phone, role_name: 'user' }],
+          rows: [{
+            id: user.id,
+            full_name: fullName,
+            email,
+            phone,
+            role_name: 'user',
+            created_at: user.created_at,
+            updated_at: user.updated_at,
+          }],
         };
       }
 
@@ -48,6 +58,8 @@ function createMemoryPool() {
                 email: user.email,
                 phone: user.phone,
                 role_name: user.role_name,
+                created_at: user.created_at,
+                updated_at: user.updated_at,
                 permissions: ['module_inventory_management:read'],
               }]
             : [],

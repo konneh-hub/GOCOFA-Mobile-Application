@@ -234,7 +234,9 @@ function queryFarmRows(pool, userId, farmId) {
                 jsonb_build_object(
                   'id', farm_photos.id,
                   'secureUrl', farm_photos.secure_url,
-                  'publicId', farm_photos.public_id
+                  'publicId', farm_photos.public_id,
+                  'createdAt', farm_photos.created_at,
+                  'updatedAt', farm_photos.updated_at
                 )
                 ORDER BY farm_photos.position
               ) FILTER (WHERE farm_photos.id IS NOT NULL),

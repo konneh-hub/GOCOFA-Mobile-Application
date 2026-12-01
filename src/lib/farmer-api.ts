@@ -24,6 +24,7 @@ export type FarmerRecord = {
   profilePhotoPublicId: string;
   cooperativeName: string;
   createdAt: string;
+  updatedAt: string;
   verificationStatus: FarmerVerificationStatus;
   rejectionReason: string | null;
 };
@@ -131,6 +132,7 @@ function parseFarmer(value: unknown): FarmerRecord {
     typeof value.profilePhotoPublicId !== 'string' ||
     typeof value.cooperativeName !== 'string' ||
     typeof value.createdAt !== 'string' ||
+    typeof value.updatedAt !== 'string' ||
     !isFarmerVerificationStatus(value.verificationStatus) ||
     !(typeof value.rejectionReason === 'string' || value.rejectionReason === null)
   ) {
@@ -149,6 +151,7 @@ function parseFarmer(value: unknown): FarmerRecord {
     profilePhotoPublicId: value.profilePhotoPublicId,
     cooperativeName: value.cooperativeName,
     createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
     verificationStatus: value.verificationStatus,
     rejectionReason: value.rejectionReason,
   };

@@ -8,6 +8,8 @@ import authRouter from './auth-router.js';
 import mediaRouter from './media-router.js';
 import farmerRouter from './farmer-router.js';
 import farmRouter from './farm-router.js';
+import cocoaPurchasingRouter from './cocoa-purchasing-router.js';
+import inventoryRouter from './inventory-router.js';
 import { cacheResponse, invalidateCacheOnWrite } from './cache.js';
 
 export function createApp(pool, redis = null) {
@@ -47,6 +49,8 @@ export function createApp(pool, redis = null) {
   app.use('/api/media', mediaRouter);
   app.use('/api/farmers', farmerRouter);
   app.use('/api/farms', farmRouter);
+  app.use('/api/cocoa-purchases', cocoaPurchasingRouter);
+  app.use('/api/inventory', inventoryRouter);
   app.use((_request, response) => {
     response.status(404).json({ error: 'Route not found.' });
   });

@@ -47,6 +47,8 @@ import { AdminUserRoleEditor } from '@/components/admin/admin-user-role-editor';
 import { AdminUserCreationForm } from '@/components/admin/admin-user-creation-form';
 import { FarmerManagementScreen } from '@/components/admin/farmer-management-screen';
 import { FarmMappingScreen } from '@/components/admin/farm-mapping-screen';
+import { CocoaPurchasingScreen } from '@/components/admin/cocoa-purchasing-screen';
+import { InventoryManagementScreen } from '@/components/admin/inventory-management-screen';
 
 type AdminView = 'dashboard' | AdminDirectoryRole | 'module';
 
@@ -490,6 +492,9 @@ export function AdminScreen({
                             <Text numberOfLines={1} style={styles.userContact}>
                               {user.email ?? user.phone}
                             </Text>
+                            <Text numberOfLines={1} style={styles.userUpdatedAt}>
+                              Updated {new Date(user.updatedAt).toLocaleDateString()}
+                            </Text>
                           </View>
                           {directoryRole === 'user' ? (
                             <Pressable
@@ -580,10 +585,56 @@ export function AdminScreen({
                 />
               )}
 
+              {!error && view === 'module' && moduleId === 'cocoa-purchasing' && sessionToken && (
+                <CocoaPurchasingScreen
+                  canCreate={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('cocoa-purchasing')}:create`,
+                    )
+                  }
+                  canCreateFarmer={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('farmer-management')}:create`,
+                    )
+                  }
+                  canDelete={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('cocoa-purchasing')}:delete`,
+                    )
+                  }
+                  canReadFarmers={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('farmer-management')}:read`,
+                    )
+                  }
+                  canReadFarms={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('farm-gps-mapping')}:read`,
+                    )
+                  }
+                  canUpdate={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('cocoa-purchasing')}:update`,
+                    )
+                  }
+                  isAdmin={isAdministrator}
+                  token={sessionToken}
+                />
+              )}
+
+              {!error && view === 'module' && moduleId === 'inventory-management' && sessionToken && (
+                <InventoryManagementScreen token={sessionToken} />
+              )}
+
               {!error &&
                 view === 'module' &&
-                moduleId !== 'farmer-management' &&
-                moduleId !== 'farm-gps-mapping' && (
+                (!selectedModule || selectedModule.target.kind === 'placeholder') && (
                 <View style={styles.modulePlaceholder}>
                   <View style={styles.placeholderIcon}>
                     <MaterialDesignIcons
@@ -935,6 +986,10 @@ const styles = StyleSheet.create({
   userContact: {
     color: colors.muted,
     fontSize: 12,
+  },
+  userUpdatedAt: {
+    color: colors.muted,
+    fontSize: 10,
   },
   roleBadge: {
     overflow: 'hidden',

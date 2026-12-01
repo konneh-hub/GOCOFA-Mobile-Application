@@ -21,6 +21,7 @@ export type AdminModuleTarget =
       role: AdminDirectoryRole;
       route: '/admin/users' | '/admin/agents' | '/admin/field-officers';
     }
+  | { kind: 'screen' }
   | { kind: 'placeholder' };
 
 export type AdminModuleDefinition = {
@@ -52,14 +53,14 @@ export const adminModules = [
     title: 'Farmer Management',
     description: 'Manage farmer profiles and registration.',
     icon: 'account-cowboy-hat',
-    target: { kind: 'placeholder' },
+    target: { kind: 'screen' },
   },
   {
     id: 'farm-gps-mapping',
     title: 'Farm and GPS Mapping',
     description: 'Map farms and their registered locations.',
     icon: 'map-marker-radius',
-    target: { kind: 'placeholder' },
+    target: { kind: 'screen' },
   },
   {
     id: 'field-officer-management',
@@ -80,14 +81,14 @@ export const adminModules = [
     title: 'Cocoa Purchasing',
     description: 'Record and track cocoa purchases.',
     icon: 'cart',
-    target: { kind: 'placeholder' },
+    target: { kind: 'screen' },
   },
   {
     id: 'inventory-management',
     title: 'Inventory Management',
     description: 'Monitor stock and warehouse movements.',
     icon: 'warehouse',
-    target: { kind: 'placeholder' },
+    target: { kind: 'screen' },
   },
   {
     id: 'product-management',

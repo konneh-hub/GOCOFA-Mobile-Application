@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   parseFarmerInput,
   parseFarmerReviewInput,
+  parseCocoaPurchaseInput,
   parseFarmInput,
   parseLoginInput,
   parseSignupInput,
@@ -113,6 +114,53 @@ test('farmer review accepts verification and requires a bounded rejection reason
   assert.deepEqual(parseFarmerReviewInput({ status: 'verified' }), {
     status: 'verified',
     rejectionReason: null,
+  });
+
+  test('cocoa purchase input validates costs, quantities, current GPS, and photos', () => {
+    const validInput = {
+      farmerId: '00000000-0000-4000-8000-000000000099',
+      farmId: '00000000-0000-4000-8000-000000000098',
+      costPerKg: '12.50',
+      quantityKg: '40.125',
+      latitude: 8.4657,
+      longitude: -13.2317,
+      locationCapturedAt: new Date().toISOString(),
+      photos: [{
+        secureUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/cocoa-purchases/cocoa.jpg',
+        publicId: 'cocoa-purchases/cocoa',
+      }],
+    };
+
+    assert.deepEqual(parseCocoaPurchaseInput(validInput, 'test-cloud'), {
+      ...validInput,
+      locationCapturedAt: new Date(validInput.locationCapturedAt).toISOString(),
+    });
+    assert.throws(
+      () => parseCocoaPurchaseInput({ ...validInput, costPerKg: '0' }, 'test-cloud'),
+      /Cost per kilogram/,
+    );
+    assert.throws(
+      () => parseCocoaPurchaseInput({ ...validInput, quantityKg: '-1' }, 'test-cloud'),
+      /Quantity in kilograms/,
+    );
+    assert.throws(
+      () => parseCocoaPurchaseInput({ ...validInput, latitude: 91 }, 'test-cloud'),
+      /valid current GPS/,
+    );
+    assert.throws(
+      () => parseCocoaPurchaseInput({
+        ...validInput,
+        locationCapturedAt: new Date(Date.now() - 11 * 60 * 1000).toISOString(),
+      }, 'test-cloud'),
+      /fresh GPS/,
+    );
+    assert.throws(
+      () => parseCocoaPurchaseInput({
+        ...validInput,
+        photos: [{ ...validInput.photos[0], secureUrl: 'https://example.com/photo.jpg' }],
+      }, 'test-cloud'),
+      /valid cocoa purchase photos/,
+    );
   });
 
   test('farm registration calculates the enclosed area from validated GPS points', () => {

@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Image,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,7 +10,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import * as Location from 'expo-location';
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
@@ -37,6 +35,7 @@ import type {
   FarmerProvince,
   FarmerRecord,
 } from '@/lib/farmer-api';
+import { captureCurrentLocation } from '@/lib/current-location';
 
 const colors = {
   blue: '#123C91',
@@ -201,39 +200,10 @@ export function FarmMappingScreen({
     setIsCapturingLocation(true);
     setFormError(null);
     try {
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (!permission.granted) {
-        throw new Error(
-          permission.canAskAgain
-            ? 'Allow location access to capture a farm boundary point.'
-            : 'Location access is blocked. Enable it for Gocofa in your device Settings, then retry.',
-        );
-      }
-      if (!(await Location.hasServicesEnabledAsync())) {
-        throw new Error('Location Services are turned off. Enable them in device Settings, then retry.');
-      }
-
-      let position: Location.LocationObject;
-      try {
-        position = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.High,
-          mayShowUserSettingsDialog: true,
-        });
-      } catch (positionError) {
-        const reason = positionError instanceof Error ? positionError.message : '';
-        const platformHint = Platform.OS === 'ios'
-          ? 'On iOS Simulator, choose Device > Location and select a location other than None.'
-          : Platform.OS === 'android'
-            ? 'Make sure Location and Location Accuracy are enabled.'
-            : 'Allow location access in your browser.';
-        throw new Error(
-          `Could not get a GPS fix${reason ? ` (${reason})` : ''}. ${platformHint} On a device, move outdoors and retry.`,
-        );
-      }
-
+      const location = await captureCurrentLocation();
       const point = {
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
+        latitude: location.latitude,
+        longitude: location.longitude,
       };
       setCurrentLocation(point);
       setBoundary((current) => [...current, point]);

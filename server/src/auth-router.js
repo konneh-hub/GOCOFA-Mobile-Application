@@ -36,6 +36,8 @@ function safeUser(row) {
     email: row.email,
     phone: row.phone,
     role: row.role_name,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
   if (Array.isArray(row.permissions)) {
     user.permissions = row.permissions;
@@ -66,7 +68,8 @@ router.post('/signup', authRateLimit, async (request, response) => {
     result = await request.app.locals.pool.query(
       `INSERT INTO users (full_name, email, phone, password_hash, role_id)
        VALUES ($1, $2, $3, $4, (SELECT id FROM roles WHERE name = 'user'))
-       RETURNING id, full_name, email, phone, 'user'::text AS role_name`,
+       RETURNING id, full_name, email, phone, created_at, updated_at,
+                 'user'::text AS role_name`,
       [input.fullName, input.email, input.phone, passwordHash],
     );
   } catch (error) {
@@ -95,6 +98,7 @@ router.post('/login', authRateLimit, async (request, response) => {
   const contactValue = input.email ?? input.phone;
   const result = await request.app.locals.pool.query(
     `SELECT users.id, users.full_name, users.email, users.phone,
+            users.created_at, users.updated_at,
             users.password_hash, roles.name AS role_name
      FROM users
      JOIN roles ON roles.id = users.role_id
@@ -118,6 +122,7 @@ router.post('/login', authRateLimit, async (request, response) => {
 router.get('/me', requireAuth, async (request, response) => {
   const result = await request.app.locals.pool.query(
     `SELECT users.id, users.full_name, users.email, users.phone,
+            users.created_at, users.updated_at,
             roles.name AS role_name,
             COALESCE(
               array_agg(DISTINCT permissions.resource || ':' || permissions.action)
@@ -129,7 +134,8 @@ router.get('/me', requireAuth, async (request, response) => {
      LEFT JOIN role_permissions ON role_permissions.role_id = roles.id
      LEFT JOIN permissions ON permissions.id = role_permissions.permission_id
      WHERE users.id = $1
-     GROUP BY users.id, users.full_name, users.email, users.phone, roles.name`,
+     GROUP BY users.id, users.full_name, users.email, users.phone,
+              users.created_at, users.updated_at, roles.name`,
     [request.auth.userId],
   );
   if (!result.rows[0]) {

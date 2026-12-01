@@ -164,6 +164,107 @@ export function parseFarmerReviewInput(value) {
   return parseVerificationInput(value);
 }
 
+export function parseCocoaPurchaseInput(value, cloudName) {
+  const body = requireRecord(value);
+  const farmerId = typeof body.farmerId === 'string' ? body.farmerId.trim() : '';
+  const farmId = body.farmId === undefined || body.farmId === null
+    ? null
+    : typeof body.farmId === 'string'
+      ? body.farmId.trim()
+      : '';
+  if (!isValidUuid(farmerId)) {
+    throw new ValidationError('Select a valid farmer.');
+  }
+  if (farmId !== null && !isValidUuid(farmId)) {
+    throw new ValidationError('Select a valid farm.');
+  }
+
+  const costPerKg = parsePurchaseDecimal(body.costPerKg, 'Cost per kilogram', 10, 2);
+  const quantityKg = parsePurchaseDecimal(body.quantityKg, 'Quantity in kilograms', 11, 3);
+  const latitude = body.latitude;
+  const longitude = body.longitude;
+  if (
+    typeof latitude !== 'number' ||
+    !Number.isFinite(latitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    typeof longitude !== 'number' ||
+    !Number.isFinite(longitude) ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    throw new ValidationError('Capture a valid current GPS location.');
+  }
+
+  const capturedAtValue = body.locationCapturedAt;
+  const capturedAtMilliseconds = typeof capturedAtValue === 'string'
+    ? Date.parse(capturedAtValue)
+    : Number.NaN;
+  if (!Number.isFinite(capturedAtMilliseconds)) {
+    throw new ValidationError('Capture the GPS location before submitting the purchase.');
+  }
+  const now = Date.now();
+  if (capturedAtMilliseconds < now - 10 * 60 * 1000 || capturedAtMilliseconds > now + 60 * 1000) {
+    throw new ValidationError('Capture a fresh GPS location before submitting the purchase.');
+  }
+
+  if (!cloudName || !/^[a-z0-9-]+$/i.test(cloudName)) {
+    throw new ValidationError('Cloudinary image uploads are not configured on the server.');
+  }
+  if (!Array.isArray(body.photos) || body.photos.length === 0 || body.photos.length > 5) {
+    throw new ValidationError('Upload between 1 and 5 cocoa purchase photos.');
+  }
+  const photos = body.photos.map((photo) => {
+    const secureUrl = isRecord(photo) && typeof photo.secureUrl === 'string'
+      ? photo.secureUrl.trim()
+      : '';
+    const publicId = isRecord(photo) && typeof photo.publicId === 'string'
+      ? photo.publicId.trim()
+      : '';
+    let photoUrl;
+    try {
+      photoUrl = new URL(secureUrl);
+    } catch {
+      throw new ValidationError('Upload valid cocoa purchase photos.');
+    }
+    if (
+      photoUrl.protocol !== 'https:' ||
+      photoUrl.hostname !== 'res.cloudinary.com' ||
+      !photoUrl.pathname.startsWith(`/${cloudName}/image/upload/`) ||
+      publicId.length === 0 ||
+      publicId.length > 255
+    ) {
+      throw new ValidationError('Upload valid cocoa purchase photos.');
+    }
+    return { secureUrl, publicId };
+  });
+  if (new Set(photos.map((photo) => photo.publicId)).size !== photos.length) {
+    throw new ValidationError('Each cocoa purchase photo must be unique.');
+  }
+
+  return {
+    farmerId,
+    farmId,
+    costPerKg,
+    quantityKg,
+    latitude,
+    longitude,
+    locationCapturedAt: new Date(capturedAtMilliseconds).toISOString(),
+    photos,
+  };
+}
+
+function parsePurchaseDecimal(value, label, integerDigits, decimalPlaces) {
+  const text = typeof value === 'string' || typeof value === 'number'
+    ? String(value).trim()
+    : '';
+  const pattern = new RegExp(`^\\d{1,${integerDigits}}(?:\\.\\d{1,${decimalPlaces}})?$`);
+  if (!pattern.test(text) || !Number.isFinite(Number(text)) || Number(text) <= 0) {
+    throw new ValidationError(`${label} must be a positive number with up to ${decimalPlaces} decimal places.`);
+  }
+  return text;
+}
+
 export function parseVerificationInput(value) {
   const body = requireRecord(value);
   if (body.status === 'verified') {
