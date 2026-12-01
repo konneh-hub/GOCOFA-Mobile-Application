@@ -14,7 +14,7 @@ export type AdminDirectoryUser = {
 
 export type AdminAnalytics = {
   roleCounts: Record<AdminDirectoryRole, number>;
-  monthlyRegistrations: Array<{ month: string; count: number }>;
+  monthlyRegistrations: { month: string; count: number }[];
 };
 
 export type AdminPermissionAction = 'create' | 'read' | 'update' | 'delete';
