@@ -6,6 +6,12 @@ import type { AuthSession } from './auth-api';
 const sessionKey = 'gocofa.auth-session';
 let webSession: string | null = null;
 
+export function getSignedInHomeRoute(role: string): '/admin' | '/home' | '/marketplace' {
+  if (role === 'admin') return '/admin';
+  if (role === 'user') return '/marketplace';
+  return '/home';
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

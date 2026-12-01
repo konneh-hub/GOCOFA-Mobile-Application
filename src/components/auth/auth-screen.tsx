@@ -14,7 +14,7 @@ import { Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { formatSierraLeonePhone, signIn, signUp } from '@/lib/auth-api';
-import { getAuthSession, saveAuthSession } from '@/lib/auth-session';
+import { getAuthSession, getSignedInHomeRoute, saveAuthSession } from '@/lib/auth-session';
 
 import { AuthEntrance } from './auth-entrance';
 import { AuthMethodSwitch } from './auth-method-switch';
@@ -44,7 +44,7 @@ export function AuthScreen({ mode }: AuthScreenProps) {
     void getAuthSession()
       .then((session) => {
         if (active && session) {
-          router.replace('/home');
+          router.replace(getSignedInHomeRoute(session.user.role));
         }
       })
       .catch((sessionError: unknown) => {
@@ -104,7 +104,7 @@ export function AuthScreen({ mode }: AuthScreenProps) {
         ? await signUp({ ...credentials, fullName: name })
         : await signIn(credentials);
       await saveAuthSession(session);
-      router.replace('/home');
+      router.replace(getSignedInHomeRoute(session.user.role));
     } catch (submitError) {
       setError(
         submitError instanceof Error

@@ -3,6 +3,7 @@ import { fetch } from 'expo/fetch';
 import { File } from 'expo-file-system';
 
 import { AuthApiError } from './auth-api';
+import { getApiBaseUrl } from './api-url';
 
 export type CloudinaryImage = {
   publicId: string;
@@ -18,20 +19,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function getApiUrl() {
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
-  if (!apiUrl) {
-    throw new Error('Set EXPO_PUBLIC_API_URL in the app environment.');
-  }
-  return apiUrl;
-}
-
 export async function uploadImage(
   token: string,
   asset: ImagePickerAsset,
   scope: ImageUploadScope = 'farmer',
 ): Promise<CloudinaryImage> {
-  const apiUrl = getApiUrl();
+  const apiUrl = getApiBaseUrl();
   const mimeType = asset.mimeType ?? 'image/jpeg';
   const name = asset.fileName ?? `gocofa-${Date.now()}.${mimeType.split('/')[1] ?? 'jpg'}`;
   const formData = new FormData();

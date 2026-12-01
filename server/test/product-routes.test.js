@@ -50,7 +50,10 @@ function createMemoryPool() {
     async query(sql, values = []) {
       queries.push({ sql, values });
       if (sql.includes('permissions.resource = $2')) {
-        const allowed = productPermissions.get(values[0])?.get(values[1])?.has(values[2]);
+        const actions = Array.isArray(values[2]) ? values[2] : [values[2]];
+        const allowed = actions.some((action) =>
+          productPermissions.get(values[0])?.get(values[1])?.has(action),
+        );
         return { rowCount: allowed ? 1 : 0, rows: allowed ? [{}] : [] };
       }
       if (sql.includes("roles.name = 'admin'")) {
@@ -111,6 +114,18 @@ test('product APIs enforce product and inventory permissions', async (context) =
   });
   assert.equal(sources.status, 200);
   assert.deepEqual((await sources.json()).sources, []);
+
+  const deniedUpload = await fetch(`${baseUrl}/api/media/products/upload`, {
+    method: 'POST',
+    headers: deniedHeaders,
+  });
+  assert.equal(deniedUpload.status, 403);
+
+  const authorizedUploadWithoutImage = await fetch(`${baseUrl}/api/media/products/upload`, {
+    method: 'POST',
+    headers: sourceReaderHeaders,
+  });
+  assert.equal(authorizedUploadWithoutImage.status, 400);
 });
 
 test('public Marketplace returns only approved available products without purchase identifiers', async (context) => {

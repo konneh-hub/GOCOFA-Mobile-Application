@@ -1,3 +1,5 @@
+import { getApiBaseUrl } from './api-url';
+
 export type AuthUser = {
   id: string;
   fullName: string;
@@ -64,16 +66,8 @@ function parseUser(value: unknown): AuthUser {
   };
 }
 
-function getApiUrl() {
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
-  if (!apiUrl) {
-    throw new Error('Set EXPO_PUBLIC_API_URL in the app environment.');
-  }
-  return apiUrl;
-}
-
 async function request(path: string, options: RequestInit = {}): Promise<unknown> {
-  const apiUrl = getApiUrl();
+  const apiUrl = getApiBaseUrl();
   let response: Response;
 
   try {

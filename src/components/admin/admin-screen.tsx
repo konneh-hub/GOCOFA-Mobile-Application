@@ -121,6 +121,10 @@ export function AdminScreen({
       }
 
       const profile = await getCurrentUser(session.token);
+      if (profile.role === 'user') {
+        router.replace('/marketplace');
+        return;
+      }
       const isAdmin = profile.role === 'admin';
       const module = view === 'module' ? getAdminModule(moduleId) : undefined;
       if (

@@ -77,11 +77,15 @@ Compose sets `DATABASE_HOST_OVERRIDE=host.docker.internal` and `REDIS_URL=redis:
    npx expo start
    ```
 
-`EXPO_PUBLIC_API_URL` defaults to `http://localhost:3001` for the iOS simulator. `app.json` allows local networking for the simulator's HTTP API connection; rebuild the iOS development app after changing this native setting. For a physical device, set the API URL to the development computer's LAN address. The API accepts Sierra Leone phone numbers in `+232` format.
+`EXPO_PUBLIC_API_URL` defaults to `http://localhost:3001` for the iOS simulator. The client accepts either the API origin or the same URL with a trailing `/api`. `app.json` allows local networking for the simulator's HTTP API connection; rebuild the iOS development app after changing this native setting. For a physical device, set the API URL to the development computer's LAN address. The API accepts Sierra Leone phone numbers in `+232` format.
+
+New clients use `/api/analytics/modules/:moduleId`; the API temporarily accepts the legacy misspelling `/api/analytics/mopdules/:moduleId` for already-running app bundles. Both routes enforce the same permissions.
+
+The Marketplace catalogue is public to browse. Registered `user` accounts can submit pending order requests; staff confirm stock and price before processing. Requests do not reserve stock and do not collect payment.
 
 Run API validation tests with `cd server && npm test`.
 
-The API uses Redis to cache permission-checked farm, farmer, province, chiefdom, and admin GET responses for up to 30 seconds. Cache keys are isolated by user; successful writes invalidate cached responses. Redis stores only disposable cache entries, not application records.
+The API uses Redis to cache permission-checked farm, farmer, province, chiefdom, product, module analytics, and admin GET responses for up to 30 seconds. Cache keys are isolated by user; successful writes invalidate cached responses. Redis stores only disposable cache entries, not application records.
 
 ## Continuous integration
 

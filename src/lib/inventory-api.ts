@@ -1,4 +1,5 @@
 import { AuthApiError } from './auth-api';
+import { getApiBaseUrl } from './api-url';
 import type {
   CocoaMobileMoneyProvider,
   CocoaPaymentMethod,
@@ -41,8 +42,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export async function getInventoryReceipts(token: string): Promise<InventorySummary> {
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
-  if (!apiUrl) throw new Error('Set EXPO_PUBLIC_API_URL in the app environment.');
+  const apiUrl = getApiBaseUrl();
 
   let response: Response;
   try {

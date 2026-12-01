@@ -1,4 +1,5 @@
 import { AuthApiError } from './auth-api';
+import { getApiBaseUrl } from './api-url';
 
 export type OperationalAnalyticsModule =
   | 'farmer-management'
@@ -17,17 +18,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function getApiUrl() {
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
-  if (!apiUrl) throw new Error('Set EXPO_PUBLIC_API_URL in the app environment.');
-  return apiUrl;
-}
-
 export async function getModuleAnalytics(
   token: string,
   moduleId: OperationalAnalyticsModule,
 ): Promise<ModuleAnalytics> {
-  const apiUrl = getApiUrl();
+  const apiUrl = getApiBaseUrl();
   let response: Response;
   try {
     response = await fetch(`${apiUrl}/api/analytics/modules/${moduleId}`, {

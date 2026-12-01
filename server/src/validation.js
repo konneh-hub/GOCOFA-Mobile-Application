@@ -202,6 +202,16 @@ export function parseProductInput(value, cloudName) {
   return { name, sourceReceiptId, quantityKg, pricePerKg, available: body.available, photo };
 }
 
+export function parseMarketplaceOrderInput(value) {
+  const body = requireRecord(value);
+  const productCode = typeof body.productCode === 'string' ? body.productCode.trim() : '';
+  if (productCode.length === 0 || productCode.length > 40) {
+    throw new ValidationError('Select a valid Marketplace product.');
+  }
+  const quantityKg = parsePurchaseDecimal(body.quantityKg, 'Order quantity in kilograms', 11, 3);
+  return { productCode, quantityKg };
+}
+
 export function parseCocoaPurchaseInput(value, cloudName) {
   const body = requireRecord(value);
   const farmerId = typeof body.farmerId === 'string' ? body.farmerId.trim() : '';

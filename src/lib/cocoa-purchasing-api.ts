@@ -1,4 +1,5 @@
 import { AuthApiError } from './auth-api';
+import { getApiBaseUrl } from './api-url';
 
 export type CocoaPurchaseStatus = 'pending' | 'verified' | 'rejected';
 export type CocoaPaymentMethod = 'cash' | 'mobile_money' | 'bank';
@@ -70,18 +71,12 @@ function isMobileMoneyProvider(value: unknown): value is CocoaMobileMoneyProvide
   return value === 'africell' || value === 'orange';
 }
 
-function getApiUrl() {
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
-  if (!apiUrl) throw new Error('Set EXPO_PUBLIC_API_URL in the app environment.');
-  return apiUrl;
-}
-
 async function requestPurchaseJson(
   token: string,
   path: string,
   options: RequestInit = {},
 ): Promise<unknown> {
-  const apiUrl = getApiUrl();
+  const apiUrl = getApiBaseUrl();
   let response: Response;
   try {
     response = await fetch(`${apiUrl}${path}`, {

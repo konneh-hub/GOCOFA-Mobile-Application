@@ -1,4 +1,5 @@
 import { AuthApiError } from './auth-api';
+import { getApiBaseUrl } from './api-url';
 import type { CloudinaryImage } from './cloudinary-api';
 
 export type ProductVerificationStatus = 'pending' | 'verified' | 'rejected';
@@ -53,6 +54,17 @@ export type MarketplaceProduct = Pick<
   | 'available'
 >;
 
+export type MarketplaceOrderRequest = {
+  orderNumber: string;
+  productCode: string;
+  productName: string;
+  quantityKg: number;
+  pricePerKg: number;
+  totalCost: number;
+  status: 'pending';
+  createdAt: string;
+};
+
 export type CreateProductInput = {
   name: string;
   sourceReceiptId: string | null;
@@ -70,18 +82,12 @@ function isVerificationStatus(value: unknown): value is ProductVerificationStatu
   return value === 'pending' || value === 'verified' || value === 'rejected';
 }
 
-function getApiUrl() {
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
-  if (!apiUrl) throw new Error('Set EXPO_PUBLIC_API_URL in the app environment.');
-  return apiUrl;
-}
-
 async function requestProductJson(
   token: string,
   path: string,
   options: RequestInit = {},
 ): Promise<unknown> {
-  const apiUrl = getApiUrl();
+  const apiUrl = getApiBaseUrl();
   let response: Response;
   try {
     response = await fetch(`${apiUrl}${path}`, {
@@ -271,7 +277,7 @@ export async function updateProductAvailability(
 }
 
 export async function getMarketplaceProducts(): Promise<MarketplaceProduct[]> {
-  const apiUrl = getApiUrl();
+  const apiUrl = getApiBaseUrl();
   let response: Response;
   try {
     response = await fetch(`${apiUrl}/api/marketplace/products`);
@@ -316,4 +322,45 @@ export async function getMarketplaceProducts(): Promise<MarketplaceProduct[]> {
       available: value.available,
     };
   });
+}
+
+export async function createMarketplaceOrder(
+  token: string,
+  productCode: string,
+  quantityKg: number,
+): Promise<MarketplaceOrderRequest> {
+  const payload = await requestProductJson(token, '/api/marketplace/orders', {
+    method: 'POST',
+    body: JSON.stringify({ productCode, quantityKg }),
+  });
+  if (!isRecord(payload) || !isRecord(payload.order)) {
+    throw new Error('The server returned an invalid Marketplace order response.');
+  }
+
+  const order = payload.order;
+  if (
+    typeof order.orderNumber !== 'string' ||
+    typeof order.productCode !== 'string' ||
+    typeof order.productName !== 'string' ||
+    typeof order.quantityKg !== 'number' ||
+    !Number.isFinite(order.quantityKg) ||
+    typeof order.pricePerKg !== 'number' ||
+    !Number.isFinite(order.pricePerKg) ||
+    typeof order.totalCost !== 'number' ||
+    !Number.isFinite(order.totalCost) ||
+    order.status !== 'pending' ||
+    typeof order.createdAt !== 'string'
+  ) {
+    throw new Error('The server returned an invalid Marketplace order.');
+  }
+  return {
+    orderNumber: order.orderNumber,
+    productCode: order.productCode,
+    productName: order.productName,
+    quantityKg: order.quantityKg,
+    pricePerKg: order.pricePerKg,
+    totalCost: order.totalCost,
+    status: order.status,
+    createdAt: order.createdAt,
+  };
 }

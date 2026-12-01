@@ -57,8 +57,11 @@ export function createApp(pool, redis = null) {
   app.use('/api/products', productRouter);
   app.use('/api/marketplace', marketplaceRouter);
   app.use('/api/analytics/modules', moduleAnalyticsRouter);
-  app.use((_request, response) => {
-    response.status(404).json({ error: 'Route not found.' });
+  app.use('/api/analytics/mopdules', moduleAnalyticsRouter);
+  app.use((request, response) => {
+    response.status(404).json({
+      error: `Route not found: ${request.method} ${request.path}.`,
+    });
   });
   app.use((error, _request, response, next) => {
     if (response.headersSent) {

@@ -39,15 +39,17 @@ const definitions = [
 ];
 
 for (const definition of definitions) {
-  router.get(
-    definition.path,
-    requireAuth,
-    requirePermission(definition.resource, 'read'),
-    cacheResponse(),
-    async (request, response) => {
-      return response.json(await definition.load(request.app.locals.pool, definition.moduleId));
-    },
-  );
+  for (const path of new Set([definition.path, `/${definition.moduleId}`])) {
+    router.get(
+      path,
+      requireAuth,
+      requirePermission(definition.resource, 'read'),
+      cacheResponse(),
+      async (request, response) => {
+        return response.json(await definition.load(request.app.locals.pool, definition.moduleId));
+      },
+    );
+  }
 }
 
 async function loadFarmerAnalytics(pool, moduleId) {

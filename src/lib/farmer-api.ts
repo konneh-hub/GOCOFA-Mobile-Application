@@ -1,4 +1,5 @@
 import { AuthApiError } from './auth-api';
+import { getApiBaseUrl } from './api-url';
 
 export type FarmerProvince = {
   id: number;
@@ -52,20 +53,12 @@ function isFarmerVerificationStatus(value: unknown): value is FarmerVerification
   return value === 'pending' || value === 'verified' || value === 'rejected';
 }
 
-function getApiUrl() {
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
-  if (!apiUrl) {
-    throw new Error('Set EXPO_PUBLIC_API_URL in the app environment.');
-  }
-  return apiUrl;
-}
-
 async function requestFarmerJson(
   token: string,
   path: string,
   options: RequestInit = {},
 ): Promise<unknown> {
-  const apiUrl = getApiUrl();
+  const apiUrl = getApiBaseUrl();
   let response: Response;
   try {
     response = await fetch(`${apiUrl}${path}`, {
@@ -120,6 +113,7 @@ function parseChiefdom(value: unknown): FarmerChiefdom {
 }
 
 function parseFarmer(value: unknown): FarmerRecord {
+  const district = isRecord(value) ? value.district ?? null : undefined;
   if (
     !isRecord(value) ||
     typeof value.id !== 'string' ||
@@ -127,7 +121,7 @@ function parseFarmer(value: unknown): FarmerRecord {
     typeof value.phoneNumber !== 'string' ||
     typeof value.provinceId !== 'number' ||
     typeof value.provinceName !== 'string' ||
-    !(typeof value.district === 'string' || value.district === null) ||
+    !(typeof district === 'string' || district === null) ||
     typeof value.chiefdomId !== 'number' ||
     typeof value.chiefdomName !== 'string' ||
     typeof value.community !== 'string' ||
@@ -147,7 +141,7 @@ function parseFarmer(value: unknown): FarmerRecord {
     phoneNumber: value.phoneNumber,
     provinceId: value.provinceId,
     provinceName: value.provinceName,
-    district: value.district,
+    district,
     chiefdomId: value.chiefdomId,
     chiefdomName: value.chiefdomName,
     community: value.community,

@@ -1,4 +1,5 @@
 import { AuthApiError } from './auth-api';
+import { getApiBaseUrl } from './api-url';
 
 export type AdminDirectoryRole = 'user' | 'agent' | 'field_officer';
 
@@ -47,14 +48,6 @@ function isAdminPermissionAction(value: unknown): value is AdminPermissionAction
   return value === 'create' || value === 'read' || value === 'update' || value === 'delete';
 }
 
-function getApiUrl() {
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
-  if (!apiUrl) {
-    throw new Error('Set EXPO_PUBLIC_API_URL in the app environment.');
-  }
-  return apiUrl;
-}
-
 function parseAdminDirectoryUser(value: unknown): AdminDirectoryUser {
   if (
     !isRecord(value) ||
@@ -85,7 +78,7 @@ async function requestAdminJson(
   path: string,
   options: RequestInit = {},
 ): Promise<unknown> {
-  const apiUrl = getApiUrl();
+  const apiUrl = getApiBaseUrl();
   let response: Response;
   try {
     response = await fetch(`${apiUrl}${path}`, {
@@ -113,7 +106,7 @@ export async function getAdminDirectory(
   token: string,
   role: AdminDirectoryRole,
 ): Promise<AdminDirectoryUser[]> {
-  const apiUrl = getApiUrl();
+  const apiUrl = getApiBaseUrl();
   let response: Response;
   try {
     response = await fetch(`${apiUrl}/api/admin/users?role=${role}`, {
@@ -201,7 +194,7 @@ export async function updateAdminUserRole(
 }
 
 export async function getAdminAnalytics(token: string): Promise<AdminAnalytics> {
-  const apiUrl = getApiUrl();
+  const apiUrl = getApiBaseUrl();
   let response: Response;
   try {
     response = await fetch(`${apiUrl}/api/admin/analytics`, {

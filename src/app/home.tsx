@@ -13,7 +13,11 @@ import { useRouter } from 'expo-router';
 
 import { AuthApiError, getCurrentUser } from '@/lib/auth-api';
 import type { AuthUser } from '@/lib/auth-api';
-import { clearAuthSession, getAuthSession } from '@/lib/auth-session';
+import {
+  clearAuthSession,
+  getAuthSession,
+  getSignedInHomeRoute,
+} from '@/lib/auth-session';
 import { AdminSidebar } from '@/components/admin/admin-sidebar';
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 import { adminModules, getAdminModuleReadPermissionKey } from '@/lib/admin-modules';
@@ -41,8 +45,8 @@ export default function HomeScreen() {
         }
         const profile = await getCurrentUser(session.token);
         if (active) {
-          if (profile.role === 'admin') {
-            router.replace('/admin');
+          if (profile.role === 'admin' || profile.role === 'user') {
+            router.replace(getSignedInHomeRoute(profile.role));
             return;
           }
           setUser(profile);
