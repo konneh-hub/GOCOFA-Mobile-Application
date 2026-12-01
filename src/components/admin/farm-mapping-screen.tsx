@@ -141,7 +141,12 @@ export function FarmMappingScreen({
       const defaultProvince = nextProvinces.find(
         (province) => province.name === 'Eastern Province',
       ) ?? nextProvinces[0];
-      setSelectedProvinceId((current) => current ?? defaultProvince?.id ?? null);
+      setSelectedProvinceId(defaultProvince?.id ?? null);
+      setChiefdoms(
+        canCreateFarmer && defaultProvince
+          ? await getFarmerChiefdoms(token, defaultProvince.id)
+          : [],
+      );
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unable to load farm records.');
     } finally {
@@ -151,30 +156,19 @@ export function FarmMappingScreen({
   }, [canCreateFarmer, canReadFarmers, token]);
 
   useEffect(() => {
-    void refresh(true);
+    void Promise.resolve().then(() => refresh(true));
   }, [refresh]);
 
-  useEffect(() => {
-    if (selectedProvinceId === null || !canCreateFarmer) {
-      setChiefdoms([]);
-      return;
+  const changeProvince = async (provinceId: number) => {
+    setSelectedProvinceId(provinceId);
+    setSelectedChiefdomId(null);
+    setFormError(null);
+    try {
+      setChiefdoms(await getFarmerChiefdoms(token, provinceId));
+    } catch (loadError) {
+      setFormError(loadError instanceof Error ? loadError.message : 'Unable to load chiefdoms.');
     }
-    let active = true;
-    getFarmerChiefdoms(token, selectedProvinceId)
-      .then((items) => {
-        if (active) setChiefdoms(items);
-      })
-      .catch((loadError: unknown) => {
-        if (active) {
-          setFormError(
-            loadError instanceof Error ? loadError.message : 'Unable to load chiefdoms.',
-          );
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [canCreateFarmer, selectedProvinceId, token]);
+  };
 
   const openNewFarm = () => {
     setEditingFarm(null);
@@ -340,7 +334,6 @@ export function FarmMappingScreen({
     }
   };
 
-  const selectedProvince = provinces.find((item) => item.id === selectedProvinceId);
   const selectedChiefdoms = chiefdoms.filter(
     (item) => item.provinceId === selectedProvinceId,
   );
@@ -553,10 +546,7 @@ export function FarmMappingScreen({
                 />
                 <SelectField
                   label="Province"
-                  onSelect={(value) => {
-                    setSelectedProvinceId(value);
-                    setSelectedChiefdomId(null);
-                  }}
+                  onSelect={(value) => void changeProvince(value)}
                   options={provinces.map((province) => ({
                     value: province.id,
                     label: province.name,
