@@ -7,6 +7,7 @@ import {
   parseCocoaPurchaseInput,
   parseFarmInput,
   parseLoginInput,
+  parseMarketplaceOrderReviewInput,
   parseProductInput,
   parseSignupInput,
   ValidationError,
@@ -137,6 +138,28 @@ test('product submissions require valid availability, quantity, price, and Cloud
     pricePerKg: '8.50',
     available: true,
     photo,
+  });
+
+  test('Marketplace order reviews accept confirmation or require a rejection reason', () => {
+    assert.deepEqual(parseMarketplaceOrderReviewInput({ status: 'confirmed' }), {
+      status: 'confirmed',
+      rejectionReason: null,
+    });
+    assert.deepEqual(
+      parseMarketplaceOrderReviewInput({
+        status: 'rejected',
+        rejectionReason: '  Insufficient stock  ',
+      }),
+      { status: 'rejected', rejectionReason: 'Insufficient stock' },
+    );
+    assert.throws(
+      () => parseMarketplaceOrderReviewInput({ status: 'rejected' }),
+      /Provide a rejection reason/,
+    );
+    assert.throws(
+      () => parseMarketplaceOrderReviewInput({ status: 'pending' }),
+      /Status must be confirmed or rejected/,
+    );
   });
   assert.throws(
     () => parseProductInput({

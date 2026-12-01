@@ -207,11 +207,28 @@ router.put(
     const result = await request.app.locals.pool.query(
       `UPDATE products
        SET available = $2
-       WHERE id = $1 AND verification_status = 'verified'
+       WHERE id = $1
+         AND verification_status = 'verified'
+         AND ($2 IS FALSE OR fulfilled_quantity_kg < quantity_kg)
        RETURNING id`,
       [productId, request.body.available],
     );
     if (result.rowCount === 0) {
+      const existing = await request.app.locals.pool.query(
+        `SELECT verification_status, quantity_kg, fulfilled_quantity_kg
+         FROM products
+         WHERE id = $1`,
+        [productId],
+      );
+      if (
+        request.body.available &&
+        existing.rows[0]?.verification_status === 'verified' &&
+        Number(existing.rows[0].fulfilled_quantity_kg) >= Number(existing.rows[0].quantity_kg)
+      ) {
+        return response.status(409).json({
+          error: 'This product has no remaining stock and cannot be made available.',
+        });
+      }
       return response.status(404).json({
         error: 'Approved product not found.',
       });
@@ -268,7 +285,8 @@ export async function queryProducts(pool, productId = null, publicOnly = false) 
             products.source_receipt_id, receipts.receipt_number AS source_receipt_number,
             purchases.transaction_id AS source_transaction_id,
             products.origin_district, products.origin_chiefdom, products.origin_community,
-            products.quantity_kg, products.price_per_kg, products.available,
+            products.quantity_kg - products.fulfilled_quantity_kg AS quantity_kg,
+            products.price_per_kg, products.available,
             products.verification_status, products.rejection_reason,
             products.reviewed_at, products.created_at, products.updated_at,
             CASE WHEN products.source_receipt_id IS NULL THEN NULL
@@ -288,7 +306,9 @@ export async function queryProducts(pool, productId = null, publicOnly = false) 
      ) AS allocated ON TRUE
      WHERE ($1::uuid IS NULL OR products.id = $1)
        AND (NOT $2::boolean OR (
-         products.verification_status = 'verified' AND products.available = TRUE
+         products.verification_status = 'verified'
+         AND products.available = TRUE
+         AND products.quantity_kg > products.fulfilled_quantity_kg
        ))
      ORDER BY products.created_at DESC
      LIMIT 500`,

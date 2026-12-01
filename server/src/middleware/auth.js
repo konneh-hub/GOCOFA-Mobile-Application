@@ -47,6 +47,7 @@ export function requirePermission(resource, action) {
        LEFT JOIN role_permissions ON role_permissions.role_id = roles.id
        LEFT JOIN permissions ON permissions.id = role_permissions.permission_id
        WHERE users.id = $1
+         AND roles.name <> 'user'
          AND (
            roles.name = 'admin'
            OR (permissions.resource = $2 AND permissions.action = $3)
@@ -75,6 +76,7 @@ export function requireAnyPermission(resource, actions) {
        LEFT JOIN role_permissions ON role_permissions.role_id = roles.id
        LEFT JOIN permissions ON permissions.id = role_permissions.permission_id
        WHERE users.id = $1
+         AND roles.name <> 'user'
          AND (
            roles.name = 'admin'
            OR (

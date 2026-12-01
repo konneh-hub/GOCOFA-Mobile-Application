@@ -114,9 +114,9 @@ export const adminModules = [
   {
     id: 'order-management',
     title: 'Order Management',
-    description: 'Review and manage orders across the cocoa supply chain.',
+    description: 'Review customer requests and confirm available stock.',
     icon: 'clipboard-list',
-    target: { kind: 'placeholder' },
+    target: { kind: 'screen' },
   },
   {
     id: 'report-analytics',

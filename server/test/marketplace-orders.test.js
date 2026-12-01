@@ -9,12 +9,16 @@ const { createApp } = await import('../src/app.js');
 
 const userId = '00000000-0000-4000-8000-000000000071';
 const agentId = '00000000-0000-4000-8000-000000000072';
+const deniedAgentId = '00000000-0000-4000-8000-000000000074';
 const product = {
   id: '00000000-0000-4000-8000-000000000073',
   product_code: 'GOCOFA-PROD-00000001',
   name: 'Grade A Cocoa',
   quantity_kg: '12.500',
   price_per_kg: '8.50',
+  fulfilled_quantity_kg: '0.000',
+  available: true,
+  verification_status: 'verified',
 };
 
 function tokenFor(id) {
@@ -28,9 +32,45 @@ function tokenFor(id) {
 
 function createMemoryPool() {
   const orders = [];
+  const testProduct = { ...product };
   let nextOrderNumber = 1;
+  const roleFor = (id) => id === userId ? 'user' : 'agent';
+  const orderPermissions = new Map([
+    [agentId, new Set(['read', 'update'])],
+    [userId, new Set(['read', 'update'])],
+  ]);
+  const orderToResponse = (order) => ({
+    order_number: order.order_number,
+    product_code: order.product_code,
+    product_name: order.product_name,
+    quantity_kg: order.quantity_kg,
+    price_per_kg: order.price_per_kg,
+    total_cost: order.total_cost,
+    status: order.status,
+    created_at: order.created_at,
+    reviewed_at: order.reviewed_at,
+    rejection_reason: order.rejection_reason,
+    buyer_name: 'Marketplace Buyer',
+    buyer_email: 'buyer@example.com',
+    buyer_phone: null,
+    reviewed_by_name: order.reviewed_by ? 'Marketplace Reviewer' : null,
+  });
+
   return {
     orders,
+    product: testProduct,
+    async query(sql, values = []) {
+      if (sql.includes('permissions.resource = $2')) {
+        const roleName = roleFor(values[0]);
+        const allowed = roleName !== 'user' &&
+          (roleName === 'admin' || orderPermissions.get(values[0])?.has(values[2]));
+        return { rowCount: allowed ? 1 : 0, rows: allowed ? [{}] : [] };
+      }
+      if (sql.includes('FROM marketplace_order_requests AS orders')) {
+        return { rows: orders.map(orderToResponse) };
+      }
+      throw new Error(`Unexpected Marketplace query: ${sql}`);
+    },
     async connect() {
       return {
         async query(sql, values = []) {
@@ -38,16 +78,30 @@ function createMemoryPool() {
             return { rows: [] };
           }
           if (sql.includes('SELECT roles.name AS role_name')) {
-            const roleName = values[0] === userId ? 'user' : values[0] === agentId ? 'agent' : null;
+            const roleName = values[0] === userId || values[0] === agentId ? roleFor(values[0]) : null;
             return { rows: roleName ? [{ role_name: roleName }] : [] };
           }
-          if (sql.includes('FROM products') && sql.includes('FOR UPDATE')) {
-            return values[0] === product.product_code ? { rows: [product] } : { rows: [] };
+          if (sql.includes('SELECT id, product_code, name') && sql.includes('FROM products')) {
+            return values[0] === testProduct.product_code &&
+              testProduct.available &&
+              Number(testProduct.quantity_kg) > Number(testProduct.fulfilled_quantity_kg)
+              ? {
+                  rows: [{
+                    ...testProduct,
+                    quantity_kg: (Number(testProduct.quantity_kg) - Number(testProduct.fulfilled_quantity_kg)).toFixed(3),
+                  }],
+                }
+              : { rows: [] };
+          }
+          if (sql.includes('SELECT quantity_kg, fulfilled_quantity_kg') && sql.includes('FROM products')) {
+            return { rows: [testProduct] };
           }
           if (sql.includes('INSERT INTO marketplace_order_requests')) {
             const quantityKg = Number(values[4]);
             const pricePerKg = Number(values[5]);
             const order = {
+              id: `order-${nextOrderNumber}`,
+              product_id: testProduct.id,
               order_number: `GOCOFA-ORD-${String(nextOrderNumber++).padStart(8, '0')}`,
               product_code: values[2],
               product_name: values[3],
@@ -56,9 +110,42 @@ function createMemoryPool() {
               total_cost: (quantityKg * pricePerKg).toFixed(2),
               status: 'pending',
               created_at: '2026-12-01T12:00:00.000Z',
+              reviewed_at: null,
+              reviewed_by: null,
+              rejection_reason: null,
             };
             orders.push(order);
             return { rows: [order] };
+          }
+          if (sql.includes('FROM marketplace_order_requests') && sql.includes('FOR UPDATE')) {
+            const order = orders.find((item) => item.order_number === values[0]);
+            return {
+              rows: order
+                ? [{ id: order.id, product_id: order.product_id, quantity_kg: order.quantity_kg, status: order.status }]
+                : [],
+              rowCount: order ? 1 : 0,
+            };
+          }
+          if (sql.startsWith('UPDATE products')) {
+            testProduct.fulfilled_quantity_kg = (
+              Number(testProduct.fulfilled_quantity_kg) + Number(values[1])
+            ).toFixed(3);
+            if (Number(testProduct.fulfilled_quantity_kg) >= Number(testProduct.quantity_kg)) {
+              testProduct.available = false;
+            }
+            return { rows: [] };
+          }
+          if (sql.startsWith('UPDATE marketplace_order_requests')) {
+            const order = orders.find((item) => item.id === values[0]);
+            order.status = values[1];
+            order.reviewed_by = values[2];
+            order.reviewed_at = '2026-12-01T13:00:00.000Z';
+            order.rejection_reason = values[3];
+            return { rows: [] };
+          }
+          if (sql.includes('FROM marketplace_order_requests AS orders')) {
+            const order = orders.find((item) => item.order_number === values[0]);
+            return { rows: order ? [orderToResponse(order)] : [] };
           }
           throw new Error(`Unexpected Marketplace order query: ${sql}`);
         },
@@ -140,4 +227,192 @@ test('only registered user accounts can submit pending Marketplace order request
     createdAt: '2026-12-01T12:00:00.000Z',
   });
   assert.equal(pool.orders.length, 1);
+});
+
+test('order review is permission-gated and customer roles cannot access internal orders', async (context) => {
+  const { baseUrl, pool } = await startServer(context);
+  const endpoint = `${baseUrl}/api/marketplace/orders`;
+
+  const customerResponse = await fetch(endpoint, {
+    headers: { Authorization: `Bearer ${tokenFor(userId)}` },
+  });
+  assert.equal(customerResponse.status, 403);
+
+  const deniedResponse = await fetch(endpoint, {
+    headers: { Authorization: `Bearer ${tokenFor(deniedAgentId)}` },
+  });
+  assert.equal(deniedResponse.status, 403);
+
+  pool.orders.push({
+    id: 'order-1',
+    product_id: product.id,
+    order_number: 'GOCOFA-ORD-00000001',
+    product_code: product.product_code,
+    product_name: product.name,
+    quantity_kg: '2.500',
+    price_per_kg: '8.50',
+    total_cost: '21.25',
+    status: 'pending',
+    created_at: '2026-12-01T12:00:00.000Z',
+    reviewed_at: null,
+    reviewed_by: null,
+    rejection_reason: null,
+  });
+
+  const staffResponse = await fetch(endpoint, {
+    headers: { Authorization: `Bearer ${tokenFor(agentId)}` },
+  });
+  assert.equal(staffResponse.status, 200);
+  assert.equal((await staffResponse.json()).orders[0].orderNumber, 'GOCOFA-ORD-00000001');
+
+  const customerReviewResponse = await fetch(
+    `${endpoint}/GOCOFA-ORD-00000001/review`,
+    {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tokenFor(userId)}`,
+      },
+      body: JSON.stringify({ status: 'confirmed' }),
+    },
+  );
+  assert.equal(customerReviewResponse.status, 403);
+
+  const deniedReviewResponse = await fetch(
+    `${endpoint}/GOCOFA-ORD-00000001/review`,
+    {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tokenFor(deniedAgentId)}`,
+      },
+      body: JSON.stringify({ status: 'confirmed' }),
+    },
+  );
+  assert.equal(deniedReviewResponse.status, 403);
+});
+
+test('confirming orders atomically consumes stock and rejects later over-capacity confirmations', async (context) => {
+  const { baseUrl, pool } = await startServer(context);
+  const orderEndpoint = `${baseUrl}/api/marketplace/orders`;
+  const customerHeaders = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${tokenFor(userId)}`,
+  };
+  const staffHeaders = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${tokenFor(agentId)}`,
+  };
+
+  const firstRequest = await fetch(orderEndpoint, {
+    method: 'POST',
+    headers: customerHeaders,
+    body: JSON.stringify({ productCode: product.product_code, quantityKg: 8 }),
+  });
+  const secondRequest = await fetch(orderEndpoint, {
+    method: 'POST',
+    headers: customerHeaders,
+    body: JSON.stringify({ productCode: product.product_code, quantityKg: 8 }),
+  });
+  assert.equal(firstRequest.status, 201);
+  assert.equal(secondRequest.status, 201);
+  assert.equal(pool.product.fulfilled_quantity_kg, '0.000');
+
+  const firstOrder = (await firstRequest.json()).order;
+  const firstReview = await fetch(
+    `${orderEndpoint}/${firstOrder.orderNumber}/review`,
+    {
+      method: 'PUT',
+      headers: staffHeaders,
+      body: JSON.stringify({ status: 'confirmed' }),
+    },
+  );
+  assert.equal(firstReview.status, 200);
+  assert.equal((await firstReview.json()).order.status, 'confirmed');
+  assert.equal(pool.product.fulfilled_quantity_kg, '8.000');
+
+  const duplicateReview = await fetch(
+    `${orderEndpoint}/${firstOrder.orderNumber}/review`,
+    {
+      method: 'PUT',
+      headers: staffHeaders,
+      body: JSON.stringify({ status: 'confirmed' }),
+    },
+  );
+  assert.equal(duplicateReview.status, 409);
+
+  const finalRequest = await fetch(orderEndpoint, {
+    method: 'POST',
+    headers: customerHeaders,
+    body: JSON.stringify({ productCode: product.product_code, quantityKg: 4.5 }),
+  });
+  assert.equal(finalRequest.status, 201);
+  const finalOrder = (await finalRequest.json()).order;
+  const finalReview = await fetch(
+    `${orderEndpoint}/${finalOrder.orderNumber}/review`,
+    {
+      method: 'PUT',
+      headers: staffHeaders,
+      body: JSON.stringify({ status: 'confirmed' }),
+    },
+  );
+  assert.equal(finalReview.status, 200);
+  assert.equal(pool.product.fulfilled_quantity_kg, '12.500');
+  assert.equal(pool.product.available, false);
+
+  const secondOrder = (await secondRequest.json()).order;
+  const secondReview = await fetch(
+    `${orderEndpoint}/${secondOrder.orderNumber}/review`,
+    {
+      method: 'PUT',
+      headers: staffHeaders,
+      body: JSON.stringify({ status: 'confirmed' }),
+    },
+  );
+  assert.equal(secondReview.status, 409);
+  assert.equal(pool.orders[1].status, 'pending');
+
+  const outOfStockRequest = await fetch(orderEndpoint, {
+    method: 'POST',
+    headers: customerHeaders,
+    body: JSON.stringify({ productCode: product.product_code, quantityKg: 0.1 }),
+  });
+  assert.equal(outOfStockRequest.status, 404);
+});
+
+test('rejecting an order requires a reason and does not change stock', async (context) => {
+  const { baseUrl, pool } = await startServer(context);
+  const orderEndpoint = `${baseUrl}/api/marketplace/orders`;
+  const request = await fetch(orderEndpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${tokenFor(userId)}`,
+    },
+    body: JSON.stringify({ productCode: product.product_code, quantityKg: 2 }),
+  });
+  const order = (await request.json()).order;
+  const reviewUrl = `${orderEndpoint}/${order.orderNumber}/review`;
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${tokenFor(agentId)}`,
+  };
+
+  const missingReason = await fetch(reviewUrl, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ status: 'rejected' }),
+  });
+  assert.equal(missingReason.status, 400);
+
+  const rejected = await fetch(reviewUrl, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ status: 'rejected', rejectionReason: 'Availability changed' }),
+  });
+  assert.equal(rejected.status, 200);
+  const reviewedOrder = (await rejected.json()).order;
+  assert.equal(reviewedOrder.status, 'rejected');
+  assert.equal(reviewedOrder.rejectionReason, 'Availability changed');
+  assert.equal(pool.product.fulfilled_quantity_kg, '0.000');
 });

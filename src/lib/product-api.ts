@@ -65,6 +65,18 @@ export type MarketplaceOrderRequest = {
   createdAt: string;
 };
 
+export type MarketplaceOrderStatus = 'pending' | 'confirmed' | 'rejected' | 'cancelled';
+
+export type MarketplaceOrderRecord = Omit<MarketplaceOrderRequest, 'status'> & {
+  status: MarketplaceOrderStatus;
+  buyerName: string;
+  buyerEmail: string | null;
+  buyerPhone: string | null;
+  reviewedAt: string | null;
+  reviewedByName: string | null;
+  rejectionReason: string | null;
+};
+
 export type CreateProductInput = {
   name: string;
   sourceReceiptId: string | null;
@@ -80,6 +92,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isVerificationStatus(value: unknown): value is ProductVerificationStatus {
   return value === 'pending' || value === 'verified' || value === 'rejected';
+}
+
+function isMarketplaceOrderStatus(value: unknown): value is MarketplaceOrderStatus {
+  return value === 'pending' ||
+    value === 'confirmed' ||
+    value === 'rejected' ||
+    value === 'cancelled';
 }
 
 async function requestProductJson(
@@ -171,6 +190,47 @@ function parseProduct(value: unknown): ProductRecord {
     reviewedAt: value.reviewedAt,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
+  };
+}
+
+function parseMarketplaceOrderRecord(value: unknown): MarketplaceOrderRecord {
+  if (
+    !isRecord(value) ||
+    typeof value.orderNumber !== 'string' ||
+    typeof value.productCode !== 'string' ||
+    typeof value.productName !== 'string' ||
+    typeof value.quantityKg !== 'number' ||
+    !Number.isFinite(value.quantityKg) ||
+    typeof value.pricePerKg !== 'number' ||
+    !Number.isFinite(value.pricePerKg) ||
+    typeof value.totalCost !== 'number' ||
+    !Number.isFinite(value.totalCost) ||
+    !isMarketplaceOrderStatus(value.status) ||
+    typeof value.buyerName !== 'string' ||
+    !(typeof value.buyerEmail === 'string' || value.buyerEmail === null) ||
+    !(typeof value.buyerPhone === 'string' || value.buyerPhone === null) ||
+    typeof value.createdAt !== 'string' ||
+    !(typeof value.reviewedAt === 'string' || value.reviewedAt === null) ||
+    !(typeof value.reviewedByName === 'string' || value.reviewedByName === null) ||
+    !(typeof value.rejectionReason === 'string' || value.rejectionReason === null)
+  ) {
+    throw new Error('The server returned an invalid Marketplace order record.');
+  }
+  return {
+    orderNumber: value.orderNumber,
+    productCode: value.productCode,
+    productName: value.productName,
+    quantityKg: value.quantityKg,
+    pricePerKg: value.pricePerKg,
+    totalCost: value.totalCost,
+    status: value.status,
+    buyerName: value.buyerName,
+    buyerEmail: value.buyerEmail,
+    buyerPhone: value.buyerPhone,
+    createdAt: value.createdAt,
+    reviewedAt: value.reviewedAt,
+    reviewedByName: value.reviewedByName,
+    rejectionReason: value.rejectionReason,
   };
 }
 
@@ -363,4 +423,34 @@ export async function createMarketplaceOrder(
     status: order.status,
     createdAt: order.createdAt,
   };
+}
+
+export async function getMarketplaceOrderRequests(
+  token: string,
+): Promise<MarketplaceOrderRecord[]> {
+  const payload = await requestProductJson(token, '/api/marketplace/orders');
+  if (!isRecord(payload) || !Array.isArray(payload.orders)) {
+    throw new Error('The server returned an invalid Marketplace orders response.');
+  }
+  return payload.orders.map(parseMarketplaceOrderRecord);
+}
+
+export async function reviewMarketplaceOrder(
+  token: string,
+  orderNumber: string,
+  status: 'confirmed' | 'rejected',
+  rejectionReason?: string,
+): Promise<MarketplaceOrderRecord> {
+  const payload = await requestProductJson(
+    token,
+    `/api/marketplace/orders/${encodeURIComponent(orderNumber)}/review`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ status, rejectionReason }),
+    },
+  );
+  if (!isRecord(payload) || !isRecord(payload.order)) {
+    throw new Error('The server returned an invalid Marketplace order review response.');
+  }
+  return parseMarketplaceOrderRecord(payload.order);
 }

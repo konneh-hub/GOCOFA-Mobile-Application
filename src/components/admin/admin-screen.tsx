@@ -52,6 +52,7 @@ import { CocoaPurchasingScreen } from '@/components/admin/cocoa-purchasing-scree
 import { InventoryManagementScreen } from '@/components/admin/inventory-management-screen';
 import { ModuleAnalyticsPanel } from '@/components/admin/module-analytics-panel';
 import { ProductManagementScreen } from '@/components/admin/product-management-screen';
+import { OrderManagementScreen } from '@/components/admin/order-management-screen';
 import { MarketplaceScreen } from '@/components/marketplace/marketplace-screen';
 
 type AdminView = 'dashboard' | AdminDirectoryRole | 'module';
@@ -645,6 +646,18 @@ export function AdminScreen({
 
               {!error && view === 'module' && moduleId === 'inventory-management' && sessionToken && (
                 <InventoryManagementScreen token={sessionToken} />
+              )}
+
+              {!error && view === 'module' && moduleId === 'order-management' && sessionToken && (
+                <OrderManagementScreen
+                  canReview={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('order-management')}:update`,
+                    )
+                  }
+                  token={sessionToken}
+                />
               )}
 
               {!error && view === 'module' && moduleId === 'product-management' && sessionToken && (

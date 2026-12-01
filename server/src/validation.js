@@ -212,6 +212,23 @@ export function parseMarketplaceOrderInput(value) {
   return { productCode, quantityKg };
 }
 
+export function parseMarketplaceOrderReviewInput(value) {
+  const body = requireRecord(value);
+  if (body.status === 'confirmed') {
+    return { status: 'confirmed', rejectionReason: null };
+  }
+  if (body.status !== 'rejected') {
+    throw new ValidationError('Status must be confirmed or rejected.');
+  }
+
+  const rejectionReason =
+    typeof body.rejectionReason === 'string' ? body.rejectionReason.trim() : '';
+  if (rejectionReason.length === 0 || rejectionReason.length > 1000) {
+    throw new ValidationError('Provide a rejection reason between 1 and 1000 characters.');
+  }
+  return { status: 'rejected', rejectionReason };
+}
+
 export function parseCocoaPurchaseInput(value, cloudName) {
   const body = requireRecord(value);
   const farmerId = typeof body.farmerId === 'string' ? body.farmerId.trim() : '';
