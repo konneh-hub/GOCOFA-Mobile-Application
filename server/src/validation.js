@@ -181,6 +181,20 @@ export function parseCocoaPurchaseInput(value, cloudName) {
 
   const costPerKg = parsePurchaseDecimal(body.costPerKg, 'Cost per kilogram', 10, 2);
   const quantityKg = parsePurchaseDecimal(body.quantityKg, 'Quantity in kilograms', 11, 3);
+  const paymentMethod = body.paymentMethod;
+  if (!['cash', 'mobile_money', 'bank'].includes(paymentMethod)) {
+    throw new ValidationError('Select Cash, Mobile Money, or Bank as the payment type.');
+  }
+  const paymentProvider = body.paymentProvider === undefined || body.paymentProvider === null
+    ? null
+    : body.paymentProvider;
+  if (
+    paymentProvider !== null &&
+    !['africell', 'orange'].includes(paymentProvider)
+  ) {
+    throw new ValidationError('Select Africell Money or Orange Money as the mobile money provider.');
+  }
+
   const latitude = body.latitude;
   const longitude = body.longitude;
   const capturedAtValue = body.locationCapturedAt;
@@ -228,32 +242,26 @@ export function parseCocoaPurchaseInput(value, cloudName) {
   if (!Array.isArray(body.photos) || body.photos.length === 0 || body.photos.length > 5) {
     throw new ValidationError('Upload between 1 and 5 cocoa purchase photos.');
   }
-  const photos = body.photos.map((photo) => {
-    const secureUrl = isRecord(photo) && typeof photo.secureUrl === 'string'
-      ? photo.secureUrl.trim()
-      : '';
-    const publicId = isRecord(photo) && typeof photo.publicId === 'string'
-      ? photo.publicId.trim()
-      : '';
-    let photoUrl;
-    try {
-      photoUrl = new URL(secureUrl);
-    } catch {
-      throw new ValidationError('Upload valid cocoa purchase photos.');
-    }
-    if (
-      photoUrl.protocol !== 'https:' ||
-      photoUrl.hostname !== 'res.cloudinary.com' ||
-      !photoUrl.pathname.startsWith(`/${cloudName}/image/upload/`) ||
-      publicId.length === 0 ||
-      publicId.length > 255
-    ) {
-      throw new ValidationError('Upload valid cocoa purchase photos.');
-    }
-    return { secureUrl, publicId };
-  });
+  const photos = body.photos.map((photo) =>
+    parseCloudinaryImage(photo, cloudName, 'Upload valid cocoa purchase photos.'));
   if (new Set(photos.map((photo) => photo.publicId)).size !== photos.length) {
     throw new ValidationError('Each cocoa purchase photo must be unique.');
+  }
+
+  const paymentProof = body.paymentProof === undefined || body.paymentProof === null
+    ? null
+    : parseCloudinaryImage(body.paymentProof, cloudName, 'Upload a valid payment proof.');
+  if (paymentMethod === 'mobile_money' && paymentProvider === null) {
+    throw new ValidationError('Select Africell Money or Orange Money for Mobile Money payments.');
+  }
+  if (paymentMethod === 'bank' && paymentProvider !== null) {
+    throw new ValidationError('Bank payments do not use a Mobile Money provider.');
+  }
+  if (paymentMethod === 'cash' && (paymentProvider !== null || paymentProof !== null)) {
+    throw new ValidationError('Cash payments do not require a provider or payment proof.');
+  }
+  if (paymentMethod !== 'cash' && paymentProof === null) {
+    throw new ValidationError('Upload payment proof for Mobile Money or Bank payments.');
   }
 
   return {
@@ -261,11 +269,39 @@ export function parseCocoaPurchaseInput(value, cloudName) {
     farmId,
     costPerKg,
     quantityKg,
+    paymentMethod,
+    paymentProvider,
+    paymentProof,
     latitude: normalizedLatitude,
     longitude: normalizedLongitude,
     locationCapturedAt: normalizedCapturedAt,
     photos,
   };
+}
+
+function parseCloudinaryImage(value, cloudName, errorMessage) {
+  const secureUrl = isRecord(value) && typeof value.secureUrl === 'string'
+    ? value.secureUrl.trim()
+    : '';
+  const publicId = isRecord(value) && typeof value.publicId === 'string'
+    ? value.publicId.trim()
+    : '';
+  let photoUrl;
+  try {
+    photoUrl = new URL(secureUrl);
+  } catch {
+    throw new ValidationError(errorMessage);
+  }
+  if (
+    photoUrl.protocol !== 'https:' ||
+    photoUrl.hostname !== 'res.cloudinary.com' ||
+    !photoUrl.pathname.startsWith(`/${cloudName}/image/upload/`) ||
+    publicId.length === 0 ||
+    publicId.length > 255
+  ) {
+    throw new ValidationError(errorMessage);
+  }
+  return { secureUrl, publicId };
 }
 
 function parsePurchaseDecimal(value, label, integerDigits, decimalPlaces) {

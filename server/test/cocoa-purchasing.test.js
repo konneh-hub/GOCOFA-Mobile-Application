@@ -78,7 +78,12 @@ function createMemoryPool() {
         latitude: values[4],
         longitude: values[5],
         location_captured_at: values[6],
-        purchased_by: values[7],
+        payment_method: values[7],
+        payment_provider: values[8],
+        payment_proof_secure_url: values[9],
+        payment_proof_public_id: values[10],
+        purchased_by: values[11],
+        receipt_number: null,
         reviewed_by: null,
         reviewed_at: null,
         verification_status: 'pending',
@@ -127,6 +132,10 @@ function createMemoryPool() {
         latitude: values[5] ?? purchase.latitude,
         longitude: values[6] ?? purchase.longitude,
         location_captured_at: values[7] ?? purchase.location_captured_at,
+        payment_method: values[8],
+        payment_provider: values[9],
+        payment_proof_secure_url: values[10],
+        payment_proof_public_id: values[11],
         verification_status: 'pending',
         rejection_reason: null,
         reviewed_by: null,
@@ -146,6 +155,8 @@ function createMemoryPool() {
       return { rowCount: 1, rows: [] };
     }
     if (sql.includes('INSERT INTO inventory_receipts')) {
+      const purchase = purchases.find((item) => item.id === values[0]);
+      purchase.receipt_number = `GOCOFA-REC-${String(receipts.length + 1).padStart(8, '0')}`;
       receipts.push({ purchase_id: values[0], received_by: values[1] });
       return { rowCount: 1, rows: [] };
     }
@@ -161,6 +172,7 @@ function createMemoryPool() {
             received_at: purchase.updated_at,
             created_at: purchase.created_at,
             updated_at: purchase.updated_at,
+            receipt_number: purchase.receipt_number,
             transaction_id: purchase.transaction_id,
             farmer_id: purchase.farmer_id,
             farmer_name: purchase.farmer_name,
@@ -172,6 +184,10 @@ function createMemoryPool() {
             latitude: purchase.latitude,
             longitude: purchase.longitude,
             location_captured_at: purchase.location_captured_at,
+            payment_method: purchase.payment_method,
+            payment_provider: purchase.payment_provider,
+            payment_proof_secure_url: purchase.payment_proof_secure_url,
+            payment_proof_public_id: purchase.payment_proof_public_id,
             photos: purchase.photos.map((photo) => ({
               ...photo,
               createdAt: purchase.created_at,
@@ -218,6 +234,12 @@ const purchaseInput = {
   latitude: 8.4657,
   longitude: -13.2317,
   locationCapturedAt: new Date().toISOString(),
+  paymentMethod: 'mobile_money',
+  paymentProvider: 'africell',
+  paymentProof: {
+    secureUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/cocoa-purchases/africell-proof.jpg',
+    publicId: 'cocoa-purchases/africell-proof',
+  },
   photos: [{
     secureUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/cocoa-purchases/cocoa.jpg',
     publicId: 'cocoa-purchases/cocoa',
@@ -260,6 +282,10 @@ test('cocoa purchases enforce permissions and only admin verification adds inven
   assert.equal(created.totalCost, 501.56);
   assert.equal(created.verificationStatus, 'pending');
   assert.equal(created.farmCode, 'FARM-1');
+  assert.equal(created.paymentMethod, 'mobile_money');
+  assert.equal(created.paymentProvider, 'africell');
+  assert.equal(created.paymentProof.publicId, purchaseInput.paymentProof.publicId);
+  assert.equal(created.receiptNumber, null);
   assert.ok(created.createdAt);
   assert.ok(created.updatedAt);
 
@@ -276,7 +302,9 @@ test('cocoa purchases enforce permissions and only admin verification adds inven
     body: JSON.stringify({ status: 'verified' }),
   });
   assert.equal(verifiedResponse.status, 200);
-  assert.equal((await verifiedResponse.json()).purchase.verificationStatus, 'verified');
+  const verifiedPurchase = (await verifiedResponse.json()).purchase;
+  assert.equal(verifiedPurchase.verificationStatus, 'verified');
+  assert.equal(verifiedPurchase.receiptNumber, 'GOCOFA-REC-00000001');
 
   const inventoryResponse = await fetch(`${baseUrl}/api/inventory`, {
     headers: headersFor(inventoryReaderId),
@@ -286,6 +314,10 @@ test('cocoa purchases enforce permissions and only admin verification adds inven
   assert.equal(inventory.totalQuantityKg, 40.125);
   assert.equal(inventory.receipts.length, 1);
   assert.equal(inventory.receipts[0].transactionId, 'COCOA-00000001');
+  assert.equal(inventory.receipts[0].receiptNumber, verifiedPurchase.receiptNumber);
+  assert.equal(inventory.receipts[0].paymentMethod, 'mobile_money');
+  assert.equal(inventory.receipts[0].paymentProvider, 'africell');
+  assert.equal(inventory.receipts[0].paymentProof.publicId, purchaseInput.paymentProof.publicId);
   assert.equal(inventory.receipts[0].photos[0].publicId, purchaseInput.photos[0].publicId);
 });
 
@@ -313,6 +345,9 @@ test('cocoa purchase validation requires a rejection reason and a farmer-linked 
       farmId: null,
       costPerKg: purchaseInput.costPerKg,
       quantityKg: purchaseInput.quantityKg,
+      paymentMethod: 'cash',
+      paymentProvider: null,
+      paymentProof: null,
       photos: purchaseInput.photos,
     }),
   });
@@ -321,6 +356,7 @@ test('cocoa purchase validation requires a rejection reason and a farmer-linked 
   assert.equal(createdPurchase.latitude, null);
   assert.equal(createdPurchase.longitude, null);
   assert.equal(createdPurchase.locationCapturedAt, null);
+  assert.equal(createdPurchase.paymentMethod, 'cash');
 
   const rejectedWithoutReason = await fetch(
     `${baseUrl}/api/cocoa-purchases/${purchaseId}/review`,

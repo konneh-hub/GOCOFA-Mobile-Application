@@ -15,10 +15,13 @@ router.get(
     const result = await request.app.locals.pool.query(
       `SELECT receipts.id, receipts.purchase_id, receipts.received_by,
               receipts.received_at, receipts.created_at, receipts.updated_at,
+              receipts.receipt_number,
               purchases.transaction_id, purchases.farmer_id,
               farmers.full_name AS farmer_name, purchases.farm_id, farms.farm_code,
               purchases.cost_per_kg, purchases.quantity_kg, purchases.total_cost,
               purchases.latitude, purchases.longitude, purchases.location_captured_at,
+              purchases.payment_method, purchases.payment_provider,
+              purchases.payment_proof_secure_url, purchases.payment_proof_public_id,
               COALESCE(
                 jsonb_agg(
                   jsonb_build_object(
@@ -46,6 +49,7 @@ router.get(
       purchaseId: receipt.purchase_id,
       receivedBy: receipt.received_by,
       receivedAt: receipt.received_at,
+      receiptNumber: receipt.receipt_number,
       transactionId: receipt.transaction_id,
       farmerId: receipt.farmer_id,
       farmerName: receipt.farmer_name,
@@ -57,6 +61,14 @@ router.get(
       latitude: receipt.latitude === null ? null : Number(receipt.latitude),
       longitude: receipt.longitude === null ? null : Number(receipt.longitude),
       locationCapturedAt: receipt.location_captured_at,
+      paymentMethod: receipt.payment_method,
+      paymentProvider: receipt.payment_provider,
+      paymentProof: receipt.payment_proof_secure_url
+        ? {
+            secureUrl: receipt.payment_proof_secure_url,
+            publicId: receipt.payment_proof_public_id,
+          }
+        : null,
       photos: receipt.photos,
       createdAt: receipt.created_at,
       updatedAt: receipt.updated_at,

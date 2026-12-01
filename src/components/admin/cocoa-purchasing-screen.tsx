@@ -34,7 +34,13 @@ import {
   updateCocoaPurchase,
   updateCocoaPurchaseVerification,
 } from '@/lib/cocoa-purchasing-api';
-import type { CocoaPurchase, CocoaPurchaseInput } from '@/lib/cocoa-purchasing-api';
+import type {
+  CocoaMobileMoneyProvider,
+  CocoaPaymentMethod,
+  CocoaPaymentProof,
+  CocoaPurchase,
+  CocoaPurchaseInput,
+} from '@/lib/cocoa-purchasing-api';
 
 const colors = {
   blue: '#123C91',
@@ -74,6 +80,22 @@ function formatAmount(amount: number) {
 
 function formatTimestamp(value: string) {
   return new Date(value).toLocaleString();
+}
+
+function formatPaymentMethod(
+  method: CocoaPaymentMethod | null,
+  provider: CocoaMobileMoneyProvider | null,
+) {
+  if (method === 'mobile_money') {
+    return provider === 'africell'
+      ? 'Mobile Money · Africell'
+      : provider === 'orange'
+        ? 'Mobile Money · Orange'
+        : 'Mobile Money';
+  }
+  if (method === 'cash') return 'Cash';
+  if (method === 'bank') return 'Bank';
+  return 'Not recorded';
 }
 
 function StatusBadge({ status }: { status: CocoaPurchase['verificationStatus'] }) {
@@ -183,6 +205,9 @@ export function CocoaPurchasingScreen({
   const [costPerKg, setCostPerKg] = useState('');
   const [quantityKg, setQuantityKg] = useState('');
   const [location, setLocation] = useState<PurchaseGps | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<CocoaPaymentMethod | null>(null);
+  const [paymentProvider, setPaymentProvider] = useState<CocoaMobileMoneyProvider | null>(null);
+  const [paymentProof, setPaymentProof] = useState<CocoaPaymentProof | null>(null);
   const [photos, setPhotos] = useState<PurchasePhoto[]>([]);
   const [rejectionReason, setRejectionReason] = useState('');
   const [showRejectForm, setShowRejectForm] = useState(false);
@@ -278,6 +303,9 @@ export function CocoaPurchasingScreen({
     setCostPerKg('');
     setQuantityKg('');
     setLocation(null);
+    setPaymentMethod(null);
+    setPaymentProvider(null);
+    setPaymentProof(null);
     setPhotos([]);
     setIsFarmerFormOpen(false);
     setFormError(null);
@@ -292,6 +320,9 @@ export function CocoaPurchasingScreen({
     setCostPerKg(String(purchase.costPerKg));
     setQuantityKg(String(purchase.quantityKg));
     setLocation(null);
+    setPaymentMethod(purchase.paymentMethod);
+    setPaymentProvider(purchase.paymentProvider);
+    setPaymentProof(purchase.paymentProof);
     setPhotos(purchase.photos.map(({ secureUrl, publicId }) => ({ secureUrl, publicId })));
     setIsFarmerFormOpen(false);
     setFormError(null);
@@ -348,14 +379,28 @@ export function CocoaPurchasingScreen({
   };
 
   const submitPurchase = async () => {
-    if (!selectedFarmerId || isFarmerFormOpen || photos.length === 0) {
-      setFormError(
-        isFarmerFormOpen
-          ? 'Finish registering the farmer before saving the purchase.'
-          : !selectedFarmerId
-            ? 'Select an existing farmer or register a new farmer.'
-            : 'Upload at least one photo of the cocoa purchase.',
-      );
+    if (isFarmerFormOpen) {
+      setFormError('Finish registering the farmer before saving the purchase.');
+      return;
+    }
+    if (!selectedFarmerId) {
+      setFormError('Select an existing farmer or register a new farmer.');
+      return;
+    }
+    if (!paymentMethod) {
+      setFormError('Select a payment type.');
+      return;
+    }
+    if (paymentMethod === 'mobile_money' && !paymentProvider) {
+      setFormError('Select Africell Money or Orange Money.');
+      return;
+    }
+    if (paymentMethod !== 'cash' && !paymentProof) {
+      setFormError('Upload proof of payment for Mobile Money or Bank.');
+      return;
+    }
+    if (photos.length === 0) {
+      setFormError('Upload at least one photo of the cocoa purchase.');
       return;
     }
 
@@ -364,6 +409,9 @@ export function CocoaPurchasingScreen({
       farmId: selectedFarmId,
       costPerKg,
       quantityKg,
+      paymentMethod,
+      paymentProvider,
+      paymentProof,
       latitude: location?.latitude ?? null,
       longitude: location?.longitude ?? null,
       locationCapturedAt: location?.capturedAt ?? null,
@@ -757,6 +805,59 @@ export function CocoaPurchasingScreen({
               </View>
 
               <View style={styles.sectionDivider} />
+              <SelectField
+                label="How was the farmer paid?"
+                onSelect={(value) => {
+                  if (value !== 'cash' && value !== 'mobile_money' && value !== 'bank') return;
+                  if (value !== paymentMethod) {
+                    setPaymentProof(null);
+                    setPaymentProvider(null);
+                  }
+                  setPaymentMethod(value);
+                }}
+                options={[
+                  { value: 'cash', label: 'Cash' },
+                  { value: 'mobile_money', label: 'Mobile Money' },
+                  { value: 'bank', label: 'Bank' },
+                ]}
+                placeholder="Select payment type"
+                value={paymentMethod}
+              />
+              {paymentMethod === 'mobile_money' && (
+                <SelectField
+                  label="Mobile Money provider"
+                  onSelect={(value) => {
+                    if (value !== 'africell' && value !== 'orange') return;
+                    if (value !== paymentProvider) setPaymentProof(null);
+                    setPaymentProvider(value);
+                  }}
+                  options={[
+                    { value: 'africell', label: 'Africell Money' },
+                    { value: 'orange', label: 'Orange Money' },
+                  ]}
+                  placeholder="Select provider"
+                  value={paymentProvider}
+                />
+              )}
+              {paymentMethod && paymentMethod !== 'cash' && (
+                <>
+                  <Text style={styles.helpText}>
+                    Upload a payment proof photo or screenshot. This is required for Mobile Money and Bank.
+                  </Text>
+                  <CloudinaryImageUploader
+                    imageUrl={paymentProof?.secureUrl}
+                    label={paymentProof ? 'Replace payment proof' : 'Upload payment proof'}
+                    onUploaded={(image) => setPaymentProof({
+                      secureUrl: image.secureUrl,
+                      publicId: image.publicId,
+                    })}
+                    scope="purchase"
+                    token={token}
+                  />
+                </>
+              )}
+
+              <View style={styles.sectionDivider} />
               <Text style={styles.fieldLabel}>Purchase location</Text>
               <Text style={styles.helpText}>
                 GPS capture is optional. If captured, the location must be fresh within 10 minutes.
@@ -882,6 +983,12 @@ export function CocoaPurchasingScreen({
                   {purchaseToView.quantityKg.toLocaleString()} kg at {formatAmount(purchaseToView.costPerKg)} / kg
                 </Text>
                 <Text style={styles.totalValue}>{formatAmount(purchaseToView.totalCost)}</Text>
+                <Text style={styles.detailMeta}>
+                  Payment: {formatPaymentMethod(
+                    purchaseToView.paymentMethod,
+                    purchaseToView.paymentProvider,
+                  )}
+                </Text>
                 {purchaseToView.latitude !== null && purchaseToView.longitude !== null ? (
                   <Text style={styles.detailMeta}>
                     GPS {purchaseToView.latitude.toFixed(6)}, {purchaseToView.longitude.toFixed(6)}
@@ -900,6 +1007,26 @@ export function CocoaPurchasingScreen({
                   <Text style={styles.timestamp}>
                     Reviewed {formatTimestamp(purchaseToView.reviewedAt)}
                   </Text>
+                )}
+                {purchaseToView.receiptNumber ? (
+                  <View style={styles.receiptPanel}>
+                    <Text style={styles.receiptLabel}>Verified receipt</Text>
+                    <Text style={styles.receiptNumber}>{purchaseToView.receiptNumber}</Text>
+                  </View>
+                ) : (
+                  <Text style={styles.timestamp}>
+                    Receipt will be generated after admin verification.
+                  </Text>
+                )}
+                {purchaseToView.paymentProof && (
+                  <View style={styles.detailPhotos}>
+                    <Text style={styles.fieldLabel}>Payment proof</Text>
+                    <Image
+                      accessibilityLabel="Payment proof"
+                      source={{ uri: purchaseToView.paymentProof.secureUrl }}
+                      style={styles.detailPhoto}
+                    />
+                  </View>
                 )}
                 <View style={styles.detailPhotos}>
                   {purchaseToView.photos.map((photo) => (
@@ -1182,6 +1309,9 @@ const styles = StyleSheet.create({
   locationPanel: { gap: 4, padding: 12, borderRadius: 12, backgroundColor: colors.paleGreen },
   locationMap: { width: '100%', overflow: 'hidden', borderRadius: 14 },
   locationText: { color: colors.green, fontSize: 14, fontWeight: '700' },
+  receiptPanel: { gap: 4, padding: 12, borderRadius: 12, backgroundColor: colors.paleGreen },
+  receiptLabel: { color: colors.green, fontSize: 12, fontWeight: '700' },
+  receiptNumber: { color: colors.green, fontSize: 17, fontWeight: '800' },
   photoRow: {
     flexDirection: 'row',
     alignItems: 'center',

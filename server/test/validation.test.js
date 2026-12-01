@@ -125,6 +125,12 @@ test('farmer review accepts verification and requires a bounded rejection reason
       latitude: 8.4657,
       longitude: -13.2317,
       locationCapturedAt: new Date().toISOString(),
+      paymentMethod: 'mobile_money',
+      paymentProvider: 'africell',
+      paymentProof: {
+        secureUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/cocoa-purchases/africell-proof.jpg',
+        publicId: 'cocoa-purchases/africell-proof',
+      },
       photos: [{
         secureUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/cocoa-purchases/cocoa.jpg',
         publicId: 'cocoa-purchases/cocoa',
@@ -153,6 +159,46 @@ test('farmer review accepts verification and requires a bounded rejection reason
     assert.throws(
       () => parseCocoaPurchaseInput({ ...validInput, quantityKg: '-1' }, 'test-cloud'),
       /Quantity in kilograms/,
+    );
+    assert.deepEqual(
+      parseCocoaPurchaseInput({
+        ...validInput,
+        paymentMethod: 'bank',
+        paymentProvider: null,
+      }, 'test-cloud').paymentMethod,
+      'bank',
+    );
+    assert.throws(
+      () => parseCocoaPurchaseInput({
+        ...validInput,
+        paymentProof: null,
+      }, 'test-cloud'),
+      /Upload payment proof/,
+    );
+    assert.throws(
+      () => parseCocoaPurchaseInput({
+        ...validInput,
+        paymentMethod: 'cash',
+        paymentProvider: 'africell',
+      }, 'test-cloud'),
+      /Cash payments/,
+    );
+    assert.throws(
+      () => parseCocoaPurchaseInput({
+        ...validInput,
+        paymentMethod: 'mobile_money',
+        paymentProvider: null,
+      }, 'test-cloud'),
+      /Select Africell Money/,
+    );
+    assert.throws(
+      () => parseCocoaPurchaseInput({
+        ...validInput,
+        paymentMethod: 'bank',
+        paymentProvider: null,
+        paymentProof: null,
+      }, 'test-cloud'),
+      /Upload payment proof/,
     );
     assert.throws(
       () => parseCocoaPurchaseInput({ ...validInput, latitude: 91 }, 'test-cloud'),

@@ -56,9 +56,10 @@ router.post('/', requirePermission(moduleResource, 'create'), async (request, re
     const inserted = await client.query(
       `INSERT INTO cocoa_purchases (
          farmer_id, farm_id, cost_per_kg, quantity_kg, latitude, longitude,
-         location_captured_at, purchased_by
+         location_captured_at, payment_method, payment_provider,
+         payment_proof_secure_url, payment_proof_public_id, purchased_by
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        RETURNING id`,
       [
         input.farmerId,
@@ -68,6 +69,10 @@ router.post('/', requirePermission(moduleResource, 'create'), async (request, re
         input.latitude,
         input.longitude,
         input.locationCapturedAt,
+        input.paymentMethod,
+        input.paymentProvider,
+        input.paymentProof?.secureUrl ?? null,
+        input.paymentProof?.publicId ?? null,
         request.auth.userId,
       ],
     );
@@ -214,6 +219,10 @@ router.put('/:purchaseId', requirePermission(moduleResource, 'update'), async (r
            latitude = COALESCE($6, latitude),
            longitude = COALESCE($7, longitude),
            location_captured_at = COALESCE($8, location_captured_at),
+           payment_method = $9,
+           payment_provider = $10,
+           payment_proof_secure_url = $11,
+           payment_proof_public_id = $12,
            verification_status = 'pending',
            rejection_reason = NULL,
            reviewed_by = NULL,
@@ -228,6 +237,10 @@ router.put('/:purchaseId', requirePermission(moduleResource, 'update'), async (r
         input.latitude,
         input.longitude,
         input.locationCapturedAt,
+        input.paymentMethod,
+        input.paymentProvider,
+        input.paymentProof?.secureUrl ?? null,
+        input.paymentProof?.publicId ?? null,
       ],
     );
     await client.query('DELETE FROM cocoa_purchase_photos WHERE purchase_id = $1', [
@@ -296,6 +309,9 @@ function queryPurchaseRows(pool, userId, purchaseId = null) {
             farmers.full_name AS farmer_name, purchases.farm_id, farms.farm_code,
             purchases.cost_per_kg, purchases.quantity_kg, purchases.total_cost,
             purchases.latitude, purchases.longitude, purchases.location_captured_at,
+            purchases.payment_method, purchases.payment_provider,
+            purchases.payment_proof_secure_url, purchases.payment_proof_public_id,
+            receipts.receipt_number,
             purchases.purchased_by, purchases.reviewed_by, purchases.reviewed_at,
             purchases.verification_status,
             CASE WHEN EXISTS (
@@ -333,9 +349,10 @@ function queryPurchaseRows(pool, userId, purchaseId = null) {
      FROM cocoa_purchases AS purchases
      JOIN farmers ON farmers.id = purchases.farmer_id
      LEFT JOIN farms ON farms.id = purchases.farm_id
+     LEFT JOIN inventory_receipts AS receipts ON receipts.purchase_id = purchases.id
      LEFT JOIN cocoa_purchase_photos AS photos ON photos.purchase_id = purchases.id
      WHERE $2::uuid IS NULL OR purchases.id = $2
-     GROUP BY purchases.id, farmers.full_name, farms.farm_code
+     GROUP BY purchases.id, farmers.full_name, farms.farm_code, receipts.receipt_number
      ORDER BY purchases.created_at DESC
      LIMIT 500`,
     [userId, purchaseId],
@@ -356,6 +373,15 @@ function toPurchaseResponse(purchase) {
     latitude: purchase.latitude === null ? null : Number(purchase.latitude),
     longitude: purchase.longitude === null ? null : Number(purchase.longitude),
     locationCapturedAt: purchase.location_captured_at,
+    paymentMethod: purchase.payment_method,
+    paymentProvider: purchase.payment_provider,
+    paymentProof: purchase.payment_proof_secure_url
+      ? {
+          secureUrl: purchase.payment_proof_secure_url,
+          publicId: purchase.payment_proof_public_id,
+        }
+      : null,
+    receiptNumber: purchase.receipt_number,
     purchasedBy: purchase.purchased_by,
     reviewedBy: purchase.reviewed_by,
     reviewedAt: purchase.reviewed_at,

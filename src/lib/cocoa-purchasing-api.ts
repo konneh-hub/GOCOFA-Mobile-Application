@@ -1,6 +1,9 @@
 import { AuthApiError } from './auth-api';
 
 export type CocoaPurchaseStatus = 'pending' | 'verified' | 'rejected';
+export type CocoaPaymentMethod = 'cash' | 'mobile_money' | 'bank';
+export type CocoaMobileMoneyProvider = 'africell' | 'orange';
+export type CocoaPaymentProof = Pick<CocoaPurchasePhoto, 'secureUrl' | 'publicId'>;
 
 export type CocoaPurchasePhoto = {
   id?: string;
@@ -23,6 +26,10 @@ export type CocoaPurchase = {
   latitude: number | null;
   longitude: number | null;
   locationCapturedAt: string | null;
+  paymentMethod: CocoaPaymentMethod | null;
+  paymentProvider: CocoaMobileMoneyProvider | null;
+  paymentProof: CocoaPaymentProof | null;
+  receiptNumber: string | null;
   purchasedBy: string | null;
   reviewedBy: string | null;
   reviewedAt: string | null;
@@ -41,6 +48,9 @@ export type CocoaPurchaseInput = {
   latitude: number | null;
   longitude: number | null;
   locationCapturedAt: string | null;
+  paymentMethod: CocoaPaymentMethod;
+  paymentProvider: CocoaMobileMoneyProvider | null;
+  paymentProof: CocoaPaymentProof | null;
   photos: Pick<CocoaPurchasePhoto, 'secureUrl' | 'publicId'>[];
 };
 
@@ -50,6 +60,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isPurchaseStatus(value: unknown): value is CocoaPurchaseStatus {
   return value === 'pending' || value === 'verified' || value === 'rejected';
+}
+
+function isCocoaPaymentMethod(value: unknown): value is CocoaPaymentMethod {
+  return value === 'cash' || value === 'mobile_money' || value === 'bank';
+}
+
+function isMobileMoneyProvider(value: unknown): value is CocoaMobileMoneyProvider {
+  return value === 'africell' || value === 'orange';
 }
 
 function getApiUrl() {
@@ -106,7 +124,8 @@ function parsePurchasePhoto(value: unknown): CocoaPurchasePhoto {
 }
 
 function parsePurchase(value: unknown): CocoaPurchase {
-  const hasGpsLocation = isRecord(value) && (
+  const isRecordValue = isRecord(value);
+  const hasGpsLocation = isRecordValue && (
     (
       typeof value.latitude === 'number' &&
       Number.isFinite(value.latitude) &&
@@ -116,6 +135,19 @@ function parsePurchase(value: unknown): CocoaPurchase {
     ) ||
     (value.latitude === null && value.longitude === null && value.locationCapturedAt === null)
   );
+  const hasPaymentFields = isRecordValue && (
+    (value.paymentMethod === null || isCocoaPaymentMethod(value.paymentMethod)) &&
+    (value.paymentProvider === null || isMobileMoneyProvider(value.paymentProvider)) &&
+    (
+      value.paymentProof === null ||
+      (
+        isRecord(value.paymentProof) &&
+        typeof value.paymentProof.secureUrl === 'string' &&
+        typeof value.paymentProof.publicId === 'string'
+      )
+    ) &&
+    (typeof value.receiptNumber === 'string' || value.receiptNumber === null)
+  );
   if (
     !isRecord(value) ||
     typeof value.id !== 'string' ||
@@ -124,6 +156,7 @@ function parsePurchase(value: unknown): CocoaPurchase {
     typeof value.farmerName !== 'string' ||
     !(typeof value.farmId === 'string' || value.farmId === null) ||
     !(typeof value.farmCode === 'string' || value.farmCode === null) ||
+    !hasPaymentFields ||
     typeof value.costPerKg !== 'number' ||
     !Number.isFinite(value.costPerKg) ||
     typeof value.quantityKg !== 'number' ||
@@ -158,6 +191,12 @@ function parsePurchase(value: unknown): CocoaPurchase {
     locationCapturedAt: typeof value.locationCapturedAt === 'string'
       ? value.locationCapturedAt
       : null,
+    paymentMethod: isCocoaPaymentMethod(value.paymentMethod) ? value.paymentMethod : null,
+    paymentProvider: isMobileMoneyProvider(value.paymentProvider) ? value.paymentProvider : null,
+    paymentProof: isRecord(value.paymentProof)
+      ? parsePurchasePhoto(value.paymentProof)
+      : null,
+    receiptNumber: typeof value.receiptNumber === 'string' ? value.receiptNumber : null,
     purchasedBy: value.purchasedBy,
     reviewedBy: value.reviewedBy,
     reviewedAt: value.reviewedAt,

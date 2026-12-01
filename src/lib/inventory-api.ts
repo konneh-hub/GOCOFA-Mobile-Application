@@ -1,11 +1,17 @@
 import { AuthApiError } from './auth-api';
-import type { CocoaPurchasePhoto } from './cocoa-purchasing-api';
+import type {
+  CocoaMobileMoneyProvider,
+  CocoaPaymentMethod,
+  CocoaPaymentProof,
+  CocoaPurchasePhoto,
+} from './cocoa-purchasing-api';
 
 export type InventoryReceipt = {
   id: string;
   purchaseId: string;
   receivedBy: string | null;
   receivedAt: string;
+  receiptNumber: string;
   transactionId: string;
   farmerId: string;
   farmerName: string;
@@ -17,6 +23,9 @@ export type InventoryReceipt = {
   latitude: number | null;
   longitude: number | null;
   locationCapturedAt: string | null;
+  paymentMethod: CocoaPaymentMethod | null;
+  paymentProvider: CocoaMobileMoneyProvider | null;
+  paymentProof: CocoaPaymentProof | null;
   photos: CocoaPurchasePhoto[];
   createdAt: string;
   updatedAt: string;
@@ -61,7 +70,8 @@ export async function getInventoryReceipts(token: string): Promise<InventorySumm
   }
 
   const receipts = payload.receipts.map((value): InventoryReceipt => {
-    const hasGpsLocation = isRecord(value) && (
+    const isRecordValue = isRecord(value);
+    const hasGpsLocation = isRecordValue && (
       (
         typeof value.latitude === 'number' &&
         Number.isFinite(value.latitude) &&
@@ -71,12 +81,24 @@ export async function getInventoryReceipts(token: string): Promise<InventorySumm
       ) ||
       (value.latitude === null && value.longitude === null && value.locationCapturedAt === null)
     );
+    const hasPaymentFields = isRecordValue &&
+      (value.paymentMethod === null || isCocoaPaymentMethod(value.paymentMethod)) &&
+      (value.paymentProvider === null || isMobileMoneyProvider(value.paymentProvider)) &&
+      (
+        value.paymentProof === null ||
+        (
+          isRecord(value.paymentProof) &&
+          typeof value.paymentProof.secureUrl === 'string' &&
+          typeof value.paymentProof.publicId === 'string'
+        )
+      );
     if (
       !isRecord(value) ||
       typeof value.id !== 'string' ||
       typeof value.purchaseId !== 'string' ||
       !(typeof value.receivedBy === 'string' || value.receivedBy === null) ||
       typeof value.receivedAt !== 'string' ||
+      typeof value.receiptNumber !== 'string' ||
       typeof value.transactionId !== 'string' ||
       typeof value.farmerId !== 'string' ||
       typeof value.farmerName !== 'string' ||
@@ -89,6 +111,7 @@ export async function getInventoryReceipts(token: string): Promise<InventorySumm
       typeof value.totalCost !== 'number' ||
       !Number.isFinite(value.totalCost) ||
       !hasGpsLocation ||
+      !hasPaymentFields ||
       !Array.isArray(value.photos) ||
       typeof value.createdAt !== 'string' ||
       typeof value.updatedAt !== 'string'
@@ -101,6 +124,7 @@ export async function getInventoryReceipts(token: string): Promise<InventorySumm
       purchaseId: value.purchaseId,
       receivedBy: value.receivedBy,
       receivedAt: value.receivedAt,
+      receiptNumber: value.receiptNumber,
       transactionId: value.transactionId,
       farmerId: value.farmerId,
       farmerName: value.farmerName,
@@ -114,6 +138,11 @@ export async function getInventoryReceipts(token: string): Promise<InventorySumm
       locationCapturedAt: typeof value.locationCapturedAt === 'string'
         ? value.locationCapturedAt
         : null,
+      paymentMethod: isCocoaPaymentMethod(value.paymentMethod) ? value.paymentMethod : null,
+      paymentProvider: isMobileMoneyProvider(value.paymentProvider)
+        ? value.paymentProvider
+        : null,
+      paymentProof: parsePaymentProof(value.paymentProof),
       photos: value.photos.map((photo) => {
         if (
           !isRecord(photo) ||
@@ -138,4 +167,24 @@ export async function getInventoryReceipts(token: string): Promise<InventorySumm
   });
 
   return { receipts, totalQuantityKg: payload.totalQuantityKg };
+}
+
+function isCocoaPaymentMethod(value: unknown): value is CocoaPaymentMethod {
+  return value === 'cash' || value === 'mobile_money' || value === 'bank';
+}
+
+function isMobileMoneyProvider(value: unknown): value is CocoaMobileMoneyProvider {
+  return value === 'africell' || value === 'orange';
+}
+
+function parsePaymentProof(value: unknown): CocoaPaymentProof | null {
+  if (value === null) return null;
+  if (
+    !isRecord(value) ||
+    typeof value.secureUrl !== 'string' ||
+    typeof value.publicId !== 'string'
+  ) {
+    throw new Error('The server returned an invalid payment proof.');
+  }
+  return { secureUrl: value.secureUrl, publicId: value.publicId };
 }

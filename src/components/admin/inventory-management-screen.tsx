@@ -13,6 +13,7 @@ import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-
 
 import { getInventoryReceipts } from '@/lib/inventory-api';
 import type { InventoryReceipt } from '@/lib/inventory-api';
+import type { CocoaMobileMoneyProvider, CocoaPaymentMethod } from '@/lib/cocoa-purchasing-api';
 
 const colors = {
   blue: '#123C91',
@@ -35,6 +36,22 @@ function formatAmount(amount: number) {
 
 function formatTimestamp(value: string) {
   return new Date(value).toLocaleString();
+}
+
+function formatPaymentMethod(
+  method: CocoaPaymentMethod | null,
+  provider: CocoaMobileMoneyProvider | null,
+) {
+  if (method === 'mobile_money') {
+    return provider === 'africell'
+      ? 'Mobile Money · Africell'
+      : provider === 'orange'
+        ? 'Mobile Money · Orange'
+        : 'Mobile Money';
+  }
+  if (method === 'cash') return 'Cash';
+  if (method === 'bank') return 'Bank';
+  return 'Not recorded';
 }
 
 export function InventoryManagementScreen({ token }: { token: string }) {
@@ -115,6 +132,7 @@ export function InventoryManagementScreen({ token }: { token: string }) {
               <View style={styles.receiptHeader}>
                 <View style={styles.headerCopy}>
                   <Text style={styles.transactionId}>{receipt.transactionId}</Text>
+                  <Text style={styles.receiptNumber}>Receipt {receipt.receiptNumber}</Text>
                   <Text style={styles.farmerName}>{receipt.farmerName}</Text>
                 </View>
                 <View style={styles.verifiedBadge}>
@@ -132,6 +150,9 @@ export function InventoryManagementScreen({ token }: { token: string }) {
                   Cost: {formatAmount(receipt.totalCost)} ({formatAmount(receipt.costPerKg)} / kg)
                 </Text>
                 <Text style={styles.detailText}>
+                  Payment: {formatPaymentMethod(receipt.paymentMethod, receipt.paymentProvider)}
+                </Text>
+                <Text style={styles.detailText}>
                   Location: {receipt.latitude !== null && receipt.longitude !== null
                     ? `${receipt.latitude.toFixed(5)}, ${receipt.longitude.toFixed(5)}`
                     : 'Not captured'}
@@ -143,6 +164,16 @@ export function InventoryManagementScreen({ token }: { token: string }) {
                   Receipt recorded {formatTimestamp(receipt.createdAt)}
                 </Text>
               </View>
+              {receipt.paymentProof && (
+                <View style={styles.paymentProof}>
+                  <Text style={styles.detailText}>Payment proof</Text>
+                  <Image
+                    accessibilityLabel="Payment proof"
+                    source={{ uri: receipt.paymentProof.secureUrl }}
+                    style={styles.inventoryPhoto}
+                  />
+                </View>
+              )}
               <ScrollView horizontal contentContainerStyle={styles.photoStrip} showsHorizontalScrollIndicator={false}>
                 {receipt.photos.map((photo) => (
                   <Image
@@ -213,10 +244,12 @@ const styles = StyleSheet.create({
   receiptHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
   headerCopy: { flex: 1, gap: 4 },
   transactionId: { color: colors.blue, fontSize: 15, fontWeight: '800' },
+  receiptNumber: { color: colors.green, fontSize: 12, fontWeight: '700' },
   farmerName: { color: colors.dark, fontSize: 14, fontWeight: '700' },
   verifiedBadge: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 20, backgroundColor: colors.paleGreen },
   verifiedLabel: { color: colors.green, fontSize: 11, fontWeight: '800' },
   receiptDetails: { gap: 5, padding: 11, borderRadius: 11, backgroundColor: colors.paleBlue },
+  paymentProof: { gap: 6 },
   detailText: { color: colors.dark, fontSize: 12, lineHeight: 18 },
   timestamp: { color: colors.muted, fontSize: 11 },
   photoStrip: { gap: 7 },
