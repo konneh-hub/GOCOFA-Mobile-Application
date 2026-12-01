@@ -132,7 +132,9 @@ export function InventoryManagementScreen({ token }: { token: string }) {
                   Cost: {formatAmount(receipt.totalCost)} ({formatAmount(receipt.costPerKg)} / kg)
                 </Text>
                 <Text style={styles.detailText}>
-                  Location: {receipt.latitude.toFixed(5)}, {receipt.longitude.toFixed(5)}
+                  Location: {receipt.latitude !== null && receipt.longitude !== null
+                    ? `${receipt.latitude.toFixed(5)}, ${receipt.longitude.toFixed(5)}`
+                    : 'Not captured'}
                 </Text>
                 <Text style={styles.timestamp}>
                   Verified {formatTimestamp(receipt.receivedAt)}

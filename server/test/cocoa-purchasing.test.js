@@ -124,9 +124,9 @@ function createMemoryPool() {
         cost_per_kg: values[3],
         quantity_kg: values[4],
         total_cost: (Number(values[3]) * Number(values[4])).toFixed(2),
-        latitude: values[5],
-        longitude: values[6],
-        location_captured_at: values[7],
+        latitude: values[5] ?? purchase.latitude,
+        longitude: values[6] ?? purchase.longitude,
+        location_captured_at: values[7] ?? purchase.location_captured_at,
         verification_status: 'pending',
         rejection_reason: null,
         reviewed_by: null,
@@ -308,9 +308,19 @@ test('cocoa purchase validation requires a rejection reason and a farmer-linked 
   const createdResponse = await fetch(`${baseUrl}/api/cocoa-purchases`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ ...purchaseInput, farmId: null }),
+    body: JSON.stringify({
+      farmerId: purchaseInput.farmerId,
+      farmId: null,
+      costPerKg: purchaseInput.costPerKg,
+      quantityKg: purchaseInput.quantityKg,
+      photos: purchaseInput.photos,
+    }),
   });
   assert.equal(createdResponse.status, 201);
+  const createdPurchase = (await createdResponse.json()).purchase;
+  assert.equal(createdPurchase.latitude, null);
+  assert.equal(createdPurchase.longitude, null);
+  assert.equal(createdPurchase.locationCapturedAt, null);
 
   const rejectedWithoutReason = await fetch(
     `${baseUrl}/api/cocoa-purchases/${purchaseId}/review`,
@@ -324,6 +334,25 @@ test('cocoa purchase validation requires a rejection reason and a farmer-linked 
     },
   );
   assert.equal(rejectedWithoutReason.status, 400);
+
+  const verified = await fetch(`${baseUrl}/api/cocoa-purchases/${purchaseId}/review`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${tokenFor(adminId)}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ status: 'verified' }),
+  });
+  assert.equal(verified.status, 200);
+
+  const inventory = await fetch(`${baseUrl}/api/inventory`, {
+    headers: { Authorization: `Bearer ${tokenFor(inventoryReaderId)}` },
+  });
+  assert.equal(inventory.status, 200);
+  const receipt = (await inventory.json()).receipts[0];
+  assert.equal(receipt.latitude, null);
+  assert.equal(receipt.longitude, null);
+  assert.equal(receipt.locationCapturedAt, null);
 });
 
 test('cocoa purchase update and delete require their module permissions', async (context) => {
@@ -370,6 +399,23 @@ test('cocoa purchase update and delete require their module permissions', async 
   const updated = (await update.json()).purchase;
   assert.equal(updated.totalCost, 14);
   assert.equal(updated.verificationStatus, 'pending');
+  const updateWithoutGps = await fetch(`${baseUrl}/api/cocoa-purchases/${purchaseId}`, {
+    method: 'PUT',
+    headers: creatorHeaders,
+    body: JSON.stringify({
+      ...purchaseInput,
+      farmId: null,
+      latitude: null,
+      longitude: null,
+      locationCapturedAt: null,
+      costPerKg: '14.00',
+      quantityKg: '1.000',
+    }),
+  });
+  assert.equal(updateWithoutGps.status, 200);
+  const purchaseWithRetainedGps = (await updateWithoutGps.json()).purchase;
+  assert.equal(purchaseWithRetainedGps.latitude, purchaseInput.latitude);
+  assert.equal(purchaseWithRetainedGps.longitude, purchaseInput.longitude);
 
   const deletion = await fetch(`${baseUrl}/api/cocoa-purchases/${purchaseId}`, {
     method: 'DELETE',

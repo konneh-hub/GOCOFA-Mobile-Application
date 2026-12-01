@@ -20,9 +20,9 @@ export type CocoaPurchase = {
   costPerKg: number;
   quantityKg: number;
   totalCost: number;
-  latitude: number;
-  longitude: number;
-  locationCapturedAt: string;
+  latitude: number | null;
+  longitude: number | null;
+  locationCapturedAt: string | null;
   purchasedBy: string | null;
   reviewedBy: string | null;
   reviewedAt: string | null;
@@ -38,9 +38,9 @@ export type CocoaPurchaseInput = {
   farmId: string | null;
   costPerKg: string;
   quantityKg: string;
-  latitude: number;
-  longitude: number;
-  locationCapturedAt: string;
+  latitude: number | null;
+  longitude: number | null;
+  locationCapturedAt: string | null;
   photos: Pick<CocoaPurchasePhoto, 'secureUrl' | 'publicId'>[];
 };
 
@@ -106,6 +106,16 @@ function parsePurchasePhoto(value: unknown): CocoaPurchasePhoto {
 }
 
 function parsePurchase(value: unknown): CocoaPurchase {
+  const hasGpsLocation = isRecord(value) && (
+    (
+      typeof value.latitude === 'number' &&
+      Number.isFinite(value.latitude) &&
+      typeof value.longitude === 'number' &&
+      Number.isFinite(value.longitude) &&
+      typeof value.locationCapturedAt === 'string'
+    ) ||
+    (value.latitude === null && value.longitude === null && value.locationCapturedAt === null)
+  );
   if (
     !isRecord(value) ||
     typeof value.id !== 'string' ||
@@ -120,11 +130,7 @@ function parsePurchase(value: unknown): CocoaPurchase {
     !Number.isFinite(value.quantityKg) ||
     typeof value.totalCost !== 'number' ||
     !Number.isFinite(value.totalCost) ||
-    typeof value.latitude !== 'number' ||
-    !Number.isFinite(value.latitude) ||
-    typeof value.longitude !== 'number' ||
-    !Number.isFinite(value.longitude) ||
-    typeof value.locationCapturedAt !== 'string' ||
+    !hasGpsLocation ||
     !(typeof value.purchasedBy === 'string' || value.purchasedBy === null) ||
     !(typeof value.reviewedBy === 'string' || value.reviewedBy === null) ||
     !(typeof value.reviewedAt === 'string' || value.reviewedAt === null) ||
@@ -147,9 +153,11 @@ function parsePurchase(value: unknown): CocoaPurchase {
     costPerKg: value.costPerKg,
     quantityKg: value.quantityKg,
     totalCost: value.totalCost,
-    latitude: value.latitude,
-    longitude: value.longitude,
-    locationCapturedAt: value.locationCapturedAt,
+    latitude: typeof value.latitude === 'number' ? value.latitude : null,
+    longitude: typeof value.longitude === 'number' ? value.longitude : null,
+    locationCapturedAt: typeof value.locationCapturedAt === 'string'
+      ? value.locationCapturedAt
+      : null,
     purchasedBy: value.purchasedBy,
     reviewedBy: value.reviewedBy,
     reviewedAt: value.reviewedAt,

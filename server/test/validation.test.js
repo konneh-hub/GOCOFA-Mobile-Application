@@ -116,7 +116,7 @@ test('farmer review accepts verification and requires a bounded rejection reason
     rejectionReason: null,
   });
 
-  test('cocoa purchase input validates costs, quantities, current GPS, and photos', () => {
+  test('cocoa purchase input allows optional GPS and validates it when supplied', () => {
     const validInput = {
       farmerId: '00000000-0000-4000-8000-000000000099',
       farmId: '00000000-0000-4000-8000-000000000098',
@@ -135,6 +135,17 @@ test('farmer review accepts verification and requires a bounded rejection reason
       ...validInput,
       locationCapturedAt: new Date(validInput.locationCapturedAt).toISOString(),
     });
+    const { latitude, longitude, locationCapturedAt, ...withoutGps } = validInput;
+    assert.deepEqual(parseCocoaPurchaseInput(withoutGps, 'test-cloud'), {
+      ...withoutGps,
+      latitude: null,
+      longitude: null,
+      locationCapturedAt: null,
+    });
+    assert.throws(
+      () => parseCocoaPurchaseInput({ ...withoutGps, latitude }, 'test-cloud'),
+      /complete and valid GPS location/,
+    );
     assert.throws(
       () => parseCocoaPurchaseInput({ ...validInput, costPerKg: '0' }, 'test-cloud'),
       /Cost per kilogram/,
@@ -145,7 +156,7 @@ test('farmer review accepts verification and requires a bounded rejection reason
     );
     assert.throws(
       () => parseCocoaPurchaseInput({ ...validInput, latitude: 91 }, 'test-cloud'),
-      /valid current GPS/,
+      /complete and valid GPS/,
     );
     assert.throws(
       () => parseCocoaPurchaseInput({

@@ -183,29 +183,43 @@ export function parseCocoaPurchaseInput(value, cloudName) {
   const quantityKg = parsePurchaseDecimal(body.quantityKg, 'Quantity in kilograms', 11, 3);
   const latitude = body.latitude;
   const longitude = body.longitude;
-  if (
-    typeof latitude !== 'number' ||
-    !Number.isFinite(latitude) ||
-    latitude < -90 ||
-    latitude > 90 ||
-    typeof longitude !== 'number' ||
-    !Number.isFinite(longitude) ||
-    longitude < -180 ||
-    longitude > 180
-  ) {
-    throw new ValidationError('Capture a valid current GPS location.');
-  }
-
   const capturedAtValue = body.locationCapturedAt;
-  const capturedAtMilliseconds = typeof capturedAtValue === 'string'
-    ? Date.parse(capturedAtValue)
-    : Number.NaN;
-  if (!Number.isFinite(capturedAtMilliseconds)) {
-    throw new ValidationError('Capture the GPS location before submitting the purchase.');
-  }
-  const now = Date.now();
-  if (capturedAtMilliseconds < now - 10 * 60 * 1000 || capturedAtMilliseconds > now + 60 * 1000) {
-    throw new ValidationError('Capture a fresh GPS location before submitting the purchase.');
+  const hasGpsData = [latitude, longitude, capturedAtValue]
+    .some((value) => value !== undefined && value !== null);
+  let normalizedLatitude = null;
+  let normalizedLongitude = null;
+  let normalizedCapturedAt = null;
+  if (hasGpsData) {
+    if (
+      typeof latitude !== 'number' ||
+      !Number.isFinite(latitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      typeof longitude !== 'number' ||
+      !Number.isFinite(longitude) ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      throw new ValidationError('Provide a complete and valid GPS location, or omit it.');
+    }
+
+    const capturedAtMilliseconds = typeof capturedAtValue === 'string'
+      ? Date.parse(capturedAtValue)
+      : Number.NaN;
+    if (!Number.isFinite(capturedAtMilliseconds)) {
+      throw new ValidationError('Provide a GPS capture time with the location coordinates.');
+    }
+    const now = Date.now();
+    if (
+      capturedAtMilliseconds < now - 10 * 60 * 1000 ||
+      capturedAtMilliseconds > now + 60 * 1000
+    ) {
+      throw new ValidationError('Capture a fresh GPS location before submitting the purchase.');
+    }
+
+    normalizedLatitude = latitude;
+    normalizedLongitude = longitude;
+    normalizedCapturedAt = new Date(capturedAtMilliseconds).toISOString();
   }
 
   if (!cloudName || !/^[a-z0-9-]+$/i.test(cloudName)) {
@@ -247,9 +261,9 @@ export function parseCocoaPurchaseInput(value, cloudName) {
     farmId,
     costPerKg,
     quantityKg,
-    latitude,
-    longitude,
-    locationCapturedAt: new Date(capturedAtMilliseconds).toISOString(),
+    latitude: normalizedLatitude,
+    longitude: normalizedLongitude,
+    locationCapturedAt: normalizedCapturedAt,
     photos,
   };
 }

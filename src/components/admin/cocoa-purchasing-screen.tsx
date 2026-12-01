@@ -348,15 +348,13 @@ export function CocoaPurchasingScreen({
   };
 
   const submitPurchase = async () => {
-    if (!selectedFarmerId || isFarmerFormOpen || !location || photos.length === 0) {
+    if (!selectedFarmerId || isFarmerFormOpen || photos.length === 0) {
       setFormError(
         isFarmerFormOpen
           ? 'Finish registering the farmer before saving the purchase.'
           : !selectedFarmerId
             ? 'Select an existing farmer or register a new farmer.'
-            : !location
-              ? 'Capture the current GPS location before submitting.'
-              : 'Upload at least one photo of the cocoa purchase.',
+            : 'Upload at least one photo of the cocoa purchase.',
       );
       return;
     }
@@ -366,9 +364,9 @@ export function CocoaPurchasingScreen({
       farmId: selectedFarmId,
       costPerKg,
       quantityKg,
-      latitude: location.latitude,
-      longitude: location.longitude,
-      locationCapturedAt: location.capturedAt,
+      latitude: location?.latitude ?? null,
+      longitude: location?.longitude ?? null,
+      locationCapturedAt: location?.capturedAt ?? null,
       photos,
     };
     setIsSubmitting(true);
@@ -761,7 +759,7 @@ export function CocoaPurchasingScreen({
               <View style={styles.sectionDivider} />
               <Text style={styles.fieldLabel}>Purchase location</Text>
               <Text style={styles.helpText}>
-                Capture a fresh device GPS location before submitting. GPS capture expires after 10 minutes.
+                GPS capture is optional. If captured, the location must be fresh within 10 minutes.
               </Text>
               <Pressable
                 accessibilityRole="button"
@@ -782,6 +780,13 @@ export function CocoaPurchasingScreen({
                   </Text>
                   <Text style={styles.timestamp}>Captured {formatTimestamp(location.capturedAt)}</Text>
                 </View>
+              )}
+              {!location && (
+                <Text style={styles.helpText}>
+                  {editingPurchase && editingPurchase.latitude !== null
+                    ? 'No new GPS captured. The existing location will be kept.'
+                    : 'You can submit this purchase without GPS.'}
+                </Text>
               )}
               {location && (
                 <View style={styles.locationMap}>
@@ -877,12 +882,18 @@ export function CocoaPurchasingScreen({
                   {purchaseToView.quantityKg.toLocaleString()} kg at {formatAmount(purchaseToView.costPerKg)} / kg
                 </Text>
                 <Text style={styles.totalValue}>{formatAmount(purchaseToView.totalCost)}</Text>
-                <Text style={styles.detailMeta}>
-                  GPS {purchaseToView.latitude.toFixed(6)}, {purchaseToView.longitude.toFixed(6)}
-                </Text>
-                <Text style={styles.timestamp}>
-                  Location captured {formatTimestamp(purchaseToView.locationCapturedAt)}
-                </Text>
+                {purchaseToView.latitude !== null && purchaseToView.longitude !== null ? (
+                  <Text style={styles.detailMeta}>
+                    GPS {purchaseToView.latitude.toFixed(6)}, {purchaseToView.longitude.toFixed(6)}
+                  </Text>
+                ) : (
+                  <Text style={styles.detailMeta}>GPS not captured</Text>
+                )}
+                {purchaseToView.locationCapturedAt && (
+                  <Text style={styles.timestamp}>
+                    Location captured {formatTimestamp(purchaseToView.locationCapturedAt)}
+                  </Text>
+                )}
                 <Text style={styles.timestamp}>Created {formatTimestamp(purchaseToView.createdAt)}</Text>
                 <Text style={styles.timestamp}>Last updated {formatTimestamp(purchaseToView.updatedAt)}</Text>
                 {purchaseToView.reviewedAt && (

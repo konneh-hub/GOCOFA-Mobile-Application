@@ -14,9 +14,9 @@ export type InventoryReceipt = {
   costPerKg: number;
   quantityKg: number;
   totalCost: number;
-  latitude: number;
-  longitude: number;
-  locationCapturedAt: string;
+  latitude: number | null;
+  longitude: number | null;
+  locationCapturedAt: string | null;
   photos: CocoaPurchasePhoto[];
   createdAt: string;
   updatedAt: string;
@@ -61,6 +61,16 @@ export async function getInventoryReceipts(token: string): Promise<InventorySumm
   }
 
   const receipts = payload.receipts.map((value): InventoryReceipt => {
+    const hasGpsLocation = isRecord(value) && (
+      (
+        typeof value.latitude === 'number' &&
+        Number.isFinite(value.latitude) &&
+        typeof value.longitude === 'number' &&
+        Number.isFinite(value.longitude) &&
+        typeof value.locationCapturedAt === 'string'
+      ) ||
+      (value.latitude === null && value.longitude === null && value.locationCapturedAt === null)
+    );
     if (
       !isRecord(value) ||
       typeof value.id !== 'string' ||
@@ -78,11 +88,7 @@ export async function getInventoryReceipts(token: string): Promise<InventorySumm
       !Number.isFinite(value.quantityKg) ||
       typeof value.totalCost !== 'number' ||
       !Number.isFinite(value.totalCost) ||
-      typeof value.latitude !== 'number' ||
-      !Number.isFinite(value.latitude) ||
-      typeof value.longitude !== 'number' ||
-      !Number.isFinite(value.longitude) ||
-      typeof value.locationCapturedAt !== 'string' ||
+      !hasGpsLocation ||
       !Array.isArray(value.photos) ||
       typeof value.createdAt !== 'string' ||
       typeof value.updatedAt !== 'string'
@@ -103,9 +109,11 @@ export async function getInventoryReceipts(token: string): Promise<InventorySumm
       costPerKg: value.costPerKg,
       quantityKg: value.quantityKg,
       totalCost: value.totalCost,
-      latitude: value.latitude,
-      longitude: value.longitude,
-      locationCapturedAt: value.locationCapturedAt,
+      latitude: typeof value.latitude === 'number' ? value.latitude : null,
+      longitude: typeof value.longitude === 'number' ? value.longitude : null,
+      locationCapturedAt: typeof value.locationCapturedAt === 'string'
+        ? value.locationCapturedAt
+        : null,
       photos: value.photos.map((photo) => {
         if (
           !isRecord(photo) ||
