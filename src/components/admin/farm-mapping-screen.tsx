@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -493,8 +493,7 @@ export function FarmMappingScreen({
           if (!isSubmitting) setIsFormOpen(false);
         }}
         visible={isFormOpen}>
-        <SafeAreaProvider style={styles.modalScreen}>
-          <SafeAreaView edges={['top', 'bottom']} style={styles.modalScreen}>
+        <FarmModalFrame>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>{editingFarm ? 'Edit farm' : 'Register a farm'}</Text>
             <Pressable
@@ -719,8 +718,7 @@ export function FarmMappingScreen({
                   </Text>}
             </Pressable>
           </ScrollView>
-          </SafeAreaView>
-        </SafeAreaProvider>
+        </FarmModalFrame>
       </Modal>
 
       <Modal
@@ -731,8 +729,7 @@ export function FarmMappingScreen({
         }}
         visible={farmToView !== null}>
         {farmToView && (
-          <SafeAreaProvider style={styles.modalScreen}>
-            <SafeAreaView edges={['top', 'bottom']} style={styles.modalScreen}>
+          <FarmModalFrame>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Farm record</Text>
               <Pressable
@@ -823,8 +820,7 @@ export function FarmMappingScreen({
                 <Text accessibilityLiveRegion="polite" style={styles.errorText}>{formError}</Text>
               )}
             </ScrollView>
-            </SafeAreaView>
-          </SafeAreaProvider>
+          </FarmModalFrame>
         )}
       </Modal>
 
@@ -860,6 +856,16 @@ export function FarmMappingScreen({
         </View>
       </Modal>
     </View>
+  );
+}
+
+function FarmModalFrame({ children }: { children: ReactNode }) {
+  return (
+    <SafeAreaProvider style={styles.modalScreen}>
+      <SafeAreaView edges={['top', 'bottom']} style={styles.modalScreen}>
+        {children}
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 
