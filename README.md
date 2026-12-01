@@ -47,13 +47,21 @@ The login and signup screens use the Express API in `server/`, backed by Postgre
    npm run migrate
    ```
 
-5. Run the API locally:
+5. Start Redis for local API development:
+
+   ```bash
+   docker compose up -d redis
+   ```
+
+   `REDIS_URL` defaults to `redis://127.0.0.1:6379`; set it in `server/.env` when using a different Redis instance.
+
+6. Run the API locally:
 
    ```bash
    npm run dev
    ```
 
-To run the Node API in Docker while keeping PostgreSQL on your Mac:
+To run the Node API and Redis in Docker while keeping PostgreSQL on your Mac:
 
 ```bash
 cd server
@@ -61,9 +69,9 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Compose sets `DATABASE_HOST_OVERRIDE=host.docker.internal` for the container, while local development continues using the `DATABASE_URL` host. Your PostgreSQL server must accept TCP connections from Docker Desktop and its `pg_hba.conf` must allow the Docker connection with password authentication. Do not add a `trust` rule for Docker connections.
+Compose sets `DATABASE_HOST_OVERRIDE=host.docker.internal` and `REDIS_URL=redis://redis:6379` for the API container, while local development uses the `DATABASE_URL` host and default Redis URL. Your PostgreSQL server must accept TCP connections from Docker Desktop and its `pg_hba.conf` must allow the Docker connection with password authentication. Do not add a `trust` rule for Docker connections.
 
-6. In a separate terminal, start Expo from the project root:
+7. In a separate terminal, start Expo from the project root:
 
    ```bash
    npx expo start
@@ -72,6 +80,8 @@ Compose sets `DATABASE_HOST_OVERRIDE=host.docker.internal` for the container, wh
 `EXPO_PUBLIC_API_URL` defaults to `http://localhost:3001` for the iOS simulator. `app.json` allows local networking for the simulator's HTTP API connection; rebuild the iOS development app after changing this native setting. For a physical device, set the API URL to the development computer's LAN address. The API accepts Sierra Leone phone numbers in `+232` format.
 
 Run API validation tests with `cd server && npm test`.
+
+The API uses Redis to cache permission-checked farm, farmer, province, chiefdom, and admin GET responses for up to 30 seconds. Cache keys are isolated by user; successful writes invalidate cached responses. Redis stores only disposable cache entries, not application records.
 
 ## Continuous integration
 

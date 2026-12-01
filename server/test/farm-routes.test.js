@@ -124,9 +124,30 @@ function tokenFor(userId) {
   });
 }
 
-async function startServer(context) {
+function createMemoryCache() {
+  const entries = new Map();
+  return {
+    async get(key) {
+      return entries.get(key) ?? null;
+    },
+    async set(key, value) {
+      entries.set(key, value);
+      return 'OK';
+    },
+    async incr(key) {
+      const value = Number(entries.get(key) ?? 0) + 1;
+      entries.set(key, String(value));
+      return value;
+    },
+    async del(key) {
+      return entries.delete(key) ? 1 : 0;
+    },
+  };
+}
+
+async function startServer(context, redis = null) {
   const pool = createMemoryPool();
-  const server = createApp(pool).listen(0, '127.0.0.1');
+  const server = createApp(pool, redis).listen(0, '127.0.0.1');
   await once(server, 'listening');
   context.after(() => new Promise((resolve) => server.close(resolve)));
   const address = server.address();
@@ -206,4 +227,33 @@ test('farm photo uploads require farm permissions without granting farmer-upload
     headers: creatorHeaders,
   });
   assert.equal(farmUpload.status, 400);
+});
+
+test('farm list cache is per-user and invalidated by successful writes', async (context) => {
+  const baseUrl = await startServer(context, createMemoryCache());
+  const creatorHeaders = { Authorization: `Bearer ${tokenFor(creatorId)}` };
+  const readerHeaders = { Authorization: `Bearer ${tokenFor(readerId)}` };
+
+  const firstList = await fetch(`${baseUrl}/api/farms`, { headers: creatorHeaders });
+  assert.equal(firstList.headers.get('x-cache'), 'MISS');
+  assert.equal((await firstList.json()).farms.length, 0);
+
+  const cachedList = await fetch(`${baseUrl}/api/farms`, { headers: creatorHeaders });
+  assert.equal(cachedList.headers.get('x-cache'), 'HIT');
+  assert.equal((await cachedList.json()).farms.length, 0);
+
+  const createResponse = await fetch(`${baseUrl}/api/farms`, {
+    method: 'POST',
+    headers: { ...creatorHeaders, 'Content-Type': 'application/json' },
+    body: JSON.stringify(validFarm),
+  });
+  assert.equal(createResponse.status, 201);
+
+  const refreshedList = await fetch(`${baseUrl}/api/farms`, { headers: creatorHeaders });
+  assert.equal(refreshedList.headers.get('x-cache'), 'MISS');
+  assert.equal((await refreshedList.json()).farms.length, 1);
+
+  const otherUserList = await fetch(`${baseUrl}/api/farms`, { headers: readerHeaders });
+  assert.equal(otherUserList.headers.get('x-cache'), 'MISS');
+  assert.equal((await otherUserList.json()).farms.length, 1);
 });

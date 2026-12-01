@@ -6,6 +6,10 @@ services:
       - .env
     environment:
       DATABASE_HOST_OVERRIDE: host.docker.internal
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
     init: true
     ports:
       - "127.0.0.1:${PORT:-3001}:${PORT:-3001}"
@@ -22,3 +26,14 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
 import { config } from './config.js';
+import { cacheResponse } from './cache.js';
 import {
   requireAdmin,
   requireAnyPermission,
@@ -22,6 +23,7 @@ router.use(requireAuth);
 router.get(
   '/provinces',
   requireAnyPermission(moduleResource, ['read', 'create']),
+  cacheResponse(),
   async (request, response) => {
   const result = await request.app.locals.pool.query(
     'SELECT id, name FROM provinces ORDER BY sort_order, name',
@@ -38,6 +40,7 @@ router.get(
 router.get(
   '/provinces/:provinceId/chiefdoms',
   requireAnyPermission(moduleResource, ['read', 'create']),
+  cacheResponse(),
   async (request, response) => {
     const provinceId = Number(request.params.provinceId);
     if (!Number.isSafeInteger(provinceId) || provinceId < 1) {
@@ -61,7 +64,7 @@ router.get(
   },
 );
 
-router.get('/', requirePermission(moduleResource, 'read'), async (request, response) => {
+router.get('/', requirePermission(moduleResource, 'read'), cacheResponse(), async (request, response) => {
   const result = await request.app.locals.pool.query(
     `SELECT farmers.id, farmers.full_name, farmers.phone_number,
             farmers.community, farmers.profile_photo_url,

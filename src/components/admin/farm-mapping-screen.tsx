@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import * as Location from 'expo-location';
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { CloudinaryImageUploader } from '@/components/cloudinary-image-uploader';
 import { FarmBoundaryMap } from '@/components/admin/farm-boundary-map';
@@ -492,13 +493,15 @@ export function FarmMappingScreen({
           if (!isSubmitting) setIsFormOpen(false);
         }}
         visible={isFormOpen}>
-        <View style={styles.modalScreen}>
+        <SafeAreaProvider style={styles.modalScreen}>
+          <SafeAreaView edges={['top', 'bottom']} style={styles.modalScreen}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>{editingFarm ? 'Edit farm' : 'Register a farm'}</Text>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close farm form"
               disabled={isSubmitting}
+              hitSlop={8}
               onPress={() => setIsFormOpen(false)}
               style={styles.closeButton}>
               <MaterialDesignIcons color={colors.dark} name="close" size={22} />
@@ -716,7 +719,8 @@ export function FarmMappingScreen({
                   </Text>}
             </Pressable>
           </ScrollView>
-        </View>
+          </SafeAreaView>
+        </SafeAreaProvider>
       </Modal>
 
       <Modal
@@ -727,11 +731,14 @@ export function FarmMappingScreen({
         }}
         visible={farmToView !== null}>
         {farmToView && (
-          <View style={styles.modalScreen}>
+          <SafeAreaProvider style={styles.modalScreen}>
+            <SafeAreaView edges={['top', 'bottom']} style={styles.modalScreen}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Farm record</Text>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="Close farm record"
+                hitSlop={8}
                 onPress={() => {
                   setFarmToView(null);
                   setFormError(null);
@@ -816,7 +823,8 @@ export function FarmMappingScreen({
                 <Text accessibilityLiveRegion="polite" style={styles.errorText}>{formError}</Text>
               )}
             </ScrollView>
-          </View>
+            </SafeAreaView>
+          </SafeAreaProvider>
         )}
       </Modal>
 
@@ -1030,6 +1038,9 @@ const styles = StyleSheet.create({
   },
   modalScreen: { flex: 1, backgroundColor: colors.white },
   modalHeader: {
+    position: 'relative',
+    zIndex: 1,
+    elevation: 1,
     minHeight: 58,
     flexDirection: 'row',
     alignItems: 'center',

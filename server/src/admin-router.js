@@ -2,12 +2,14 @@ import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 
 import { requireAdmin, requireAuth } from './middleware/auth.js';
+import { cacheResponse } from './cache.js';
 import { parseAdminCreateUserInput, ValidationError } from './validation.js';
 
 const router = Router();
 const passwordCost = 12;
 
 router.use(requireAuth, requireAdmin);
+router.use(cacheResponse());
 
 router.post('/users', async (request, response) => {
   let input;

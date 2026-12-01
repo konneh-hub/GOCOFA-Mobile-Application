@@ -8,11 +8,13 @@ import authRouter from './auth-router.js';
 import mediaRouter from './media-router.js';
 import farmerRouter from './farmer-router.js';
 import farmRouter from './farm-router.js';
+import { cacheResponse, invalidateCacheOnWrite } from './cache.js';
 
-export function createApp(pool) {
+export function createApp(pool, redis = null) {
   const app = express();
   app.disable('x-powered-by');
   app.locals.pool = pool;
+  app.locals.redis = redis;
 
   app.use(helmet());
   app.use(
@@ -29,10 +31,15 @@ export function createApp(pool) {
     }),
   );
   app.use(express.json({ limit: '32kb' }));
+  app.use(invalidateCacheOnWrite);
 
   app.get('/api/health', async (_request, response) => {
     await pool.query('SELECT 1');
-    response.json({ status: 'ok', database: 'connected' });
+    if (redis) {
+      await redis.ping();
+      return response.json({ status: 'ok', database: 'connected', cache: 'connected' });
+    }
+    return response.json({ status: 'ok', database: 'connected' });
   });
 
   app.use('/api/auth', authRouter);

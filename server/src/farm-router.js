@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
 import { config } from './config.js';
+import { cacheResponse } from './cache.js';
 import { requireAdmin, requireAuth, requirePermission } from './middleware/auth.js';
 import {
   isValidUuid,
@@ -14,7 +15,7 @@ const moduleResource = 'module_farm_gps_mapping';
 
 router.use(requireAuth);
 
-router.get('/', requirePermission(moduleResource, 'read'), async (request, response) => {
+router.get('/', requirePermission(moduleResource, 'read'), cacheResponse(), async (request, response) => {
   const result = await queryFarmRows(
     request.app.locals.pool,
     request.auth.userId,
