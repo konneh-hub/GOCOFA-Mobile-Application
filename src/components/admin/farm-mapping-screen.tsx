@@ -99,6 +99,7 @@ export function FarmMappingScreen({
   const [chiefdoms, setChiefdoms] = useState<FarmerChiefdom[]>([]);
   const [selectedFarmerId, setSelectedFarmerId] = useState<string | null>(null);
   const [boundary, setBoundary] = useState<GpsPoint[]>([]);
+  const [farmLocation, setFarmLocation] = useState<GpsPoint | null>(null);
   const [photos, setPhotos] = useState<Pick<CloudinaryImage, 'secureUrl' | 'publicId'>[]>([]);
   const [currentLocation, setCurrentLocation] = useState<GpsPoint | null>(null);
   const [selectedProvinceId, setSelectedProvinceId] = useState<number | null>(null);
@@ -180,6 +181,8 @@ export function FarmMappingScreen({
     setEditingFarm(null);
     setSelectedFarmerId(farmers[0]?.id ?? null);
     setBoundary([]);
+    setFarmLocation(null);
+    setCurrentLocation(null);
     setPhotos([]);
     setFormError(null);
     setIsFarmerFormOpen(false);
@@ -190,6 +193,8 @@ export function FarmMappingScreen({
     setEditingFarm(farm);
     setSelectedFarmerId(farm.farmerId);
     setBoundary(farm.boundary);
+    setFarmLocation({ latitude: farm.latitude, longitude: farm.longitude });
+    setCurrentLocation({ latitude: farm.latitude, longitude: farm.longitude });
     setPhotos(farm.photos.map(({ secureUrl, publicId }) => ({ secureUrl, publicId })));
     setFormError(null);
     setIsFarmerFormOpen(false);
@@ -218,6 +223,28 @@ export function FarmMappingScreen({
     }
   };
 
+  const captureFarmLocation = async () => {
+    setIsCapturingLocation(true);
+    setFormError(null);
+    try {
+      const location = await captureCurrentLocation();
+      const point = {
+        latitude: location.latitude,
+        longitude: location.longitude,
+      };
+      setFarmLocation(point);
+      setCurrentLocation(point);
+    } catch (locationError) {
+      setFormError(
+        locationError instanceof Error
+          ? locationError.message
+          : 'Unable to capture the farm GPS location.',
+      );
+    } finally {
+      setIsCapturingLocation(false);
+    }
+  };
+
   const addMapPoint = (point: GpsPoint) => {
     setBoundary((current) => [...current, point]);
   };
@@ -226,6 +253,10 @@ export function FarmMappingScreen({
     setFormError(null);
     if (!selectedFarmerId) {
       setFormError('Select a farmer or register a new farmer before saving the farm.');
+      return;
+    }
+    if (!farmLocation) {
+      setFormError('Capture the farm GPS location before saving.');
       return;
     }
     if (boundary.length < 3) {
@@ -238,6 +269,8 @@ export function FarmMappingScreen({
     }
     const input: FarmInput = {
       farmerId: selectedFarmerId,
+      latitude: farmLocation.latitude,
+      longitude: farmLocation.longitude,
       boundary,
       photos,
     };
@@ -597,9 +630,33 @@ export function FarmMappingScreen({
             )}
 
             <View style={styles.sectionDivider} />
+            <Text style={styles.fieldLabel}>Farm geolocation</Text>
+            <Text style={styles.helpText}>
+              Capture the farm location separately from its boundary points.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={isCapturingLocation}
+              onPress={() => void captureFarmLocation()}
+              style={[styles.secondaryButton, isCapturingLocation && styles.disabledButton]}>
+              {isCapturingLocation
+                ? <ActivityIndicator color={colors.blue} />
+                : <MaterialDesignIcons color={colors.blue} name="crosshairs-gps" size={18} />}
+              <Text style={styles.secondaryButtonText}>
+                {isCapturingLocation ? 'Capturing…' : farmLocation ? 'Capture again' : 'Capture farm location'}
+              </Text>
+            </Pressable>
+            {farmLocation && (
+              <View style={styles.farmLocationPanel}>
+                <Text style={styles.coordinate}>Latitude: {farmLocation.latitude.toFixed(7)}</Text>
+                <Text style={styles.coordinate}>Longitude: {farmLocation.longitude.toFixed(7)}</Text>
+              </View>
+            )}
+
+            <View style={styles.sectionDivider} />
             <Text style={styles.fieldLabel}>Farm boundary</Text>
             <FarmBoundaryMap
-              center={currentLocation}
+              center={farmLocation ?? currentLocation}
               editable
               onAddPoint={addMapPoint}
               points={boundary}
@@ -723,8 +780,11 @@ export function FarmMappingScreen({
               <Text style={styles.detailMeta}>
                 {farmToView.areaHectares.toFixed(4)} hectares · {farmToView.boundary.length} GPS points
               </Text>
+              <Text style={styles.detailMeta}>
+                Farm location: {formatCoordinates(farmToView)}
+              </Text>
               <FarmBoundaryMap
-                center={farmToView.boundary[0] ?? null}
+                center={{ latitude: farmToView.latitude, longitude: farmToView.longitude }}
                 editable={false}
                 onAddPoint={() => {}}
                 points={farmToView.boundary}
@@ -1129,6 +1189,7 @@ const styles = StyleSheet.create({
   disabledButton: { opacity: 0.55 },
   pointCount: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   coordinates: { gap: 5 },
+  farmLocationPanel: { gap: 4, padding: 12, borderRadius: 12, backgroundColor: '#EEF3FB' },
   coordinate: { color: colors.muted, fontSize: 12, fontVariant: ['tabular-nums'] },
   areaPanel: {
     gap: 4,

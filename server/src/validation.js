@@ -289,6 +289,21 @@ export function parseFarmInput(value, cloudName) {
     throw new ValidationError('Select a valid farmer.');
   }
 
+  const latitude = body.latitude;
+  const longitude = body.longitude;
+  if (
+    typeof latitude !== 'number' ||
+    !Number.isFinite(latitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    typeof longitude !== 'number' ||
+    !Number.isFinite(longitude) ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    throw new ValidationError('Capture a valid farm GPS location.');
+  }
+
   if (!Array.isArray(body.boundary) || body.boundary.length < 3 || body.boundary.length > 200) {
     throw new ValidationError('Capture between 3 and 200 farm boundary points.');
   }
@@ -362,7 +377,7 @@ export function parseFarmInput(value, cloudName) {
     throw new ValidationError('Each farm photo must be unique.');
   }
 
-  return { farmerId, boundary, areaHectares, photos };
+  return { farmerId, latitude, longitude, boundary, areaHectares, photos };
 }
 
 function calculatePolygonAreaHectares(points) {

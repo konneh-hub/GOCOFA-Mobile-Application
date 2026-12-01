@@ -73,8 +73,10 @@ function createMemoryPool() {
         farm_code: `FARM-${farms.length + 1}`,
         farmer_id: farmerId,
         farmer_name: 'Ada Lovelace',
-        boundary: JSON.parse(values[1]),
-        area_hectares: String(values[2]),
+        latitude: values[1],
+        longitude: values[2],
+        boundary: JSON.parse(values[3]),
+        area_hectares: String(values[4]),
         verification_status: 'pending',
         rejection_reason: null,
         created_at: '2026-01-01T00:00:00.000Z',
@@ -157,6 +159,8 @@ async function startServer(context, redis = null) {
 
 const validFarm = {
   farmerId,
+  latitude: 8.0005,
+  longitude: -11.9995,
   boundary: [
     { latitude: 8, longitude: -12 },
     { latitude: 8, longitude: -11.999 },
@@ -190,6 +194,8 @@ test('farm CRUD requires its own permission and submitted farms can be reviewed 
   const created = (await createdResponse.json()).farm;
   assert.equal(created.farmCode, 'FARM-1');
   assert.equal(created.verificationStatus, 'pending');
+  assert.equal(created.latitude, validFarm.latitude);
+  assert.equal(created.longitude, validFarm.longitude);
   assert.ok(created.areaHectares > 0);
 
   const readerList = await fetch(`${baseUrl}/api/farms`, { headers: readerHeaders });

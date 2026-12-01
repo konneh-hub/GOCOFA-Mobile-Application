@@ -2,13 +2,26 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import type { FarmBoundaryMapProps } from './farm-boundary-map.types';
 
-export function FarmBoundaryMap({ points, editable }: FarmBoundaryMapProps) {
+export function FarmBoundaryMap({ points, editable, center }: FarmBoundaryMapProps) {
+  const mapCenter = center ?? points[0];
+  const mapUrl = mapCenter
+    ? `https://www.openstreetmap.org/export/embed.html?bbox=${mapCenter.longitude - 0.01},${mapCenter.latitude - 0.01},${mapCenter.longitude + 0.01},${mapCenter.latitude + 0.01}&layer=mapnik&marker=${mapCenter.latitude},${mapCenter.longitude}`
+    : null;
+
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Map preview is available in the mobile app</Text>
+      {mapUrl && (
+        <iframe
+          loading="lazy"
+          src={mapUrl}
+          style={styles.map}
+          title="OpenStreetMap GPS location"
+        />
+      )}
+      {!mapUrl && <Text style={styles.title}>Capture GPS to show the map</Text>}
       <Text style={styles.description}>
         {editable
-          ? 'On web, use Capture GPS point while walking the farm boundary. The mobile app also supports placing points directly on the map.'
+          ? 'Capture GPS points while walking the farm boundary. Map taps are available in the mobile app.'
           : `${points.length} GPS boundary points recorded.`}
       </Text>
     </View>
@@ -17,13 +30,19 @@ export function FarmBoundaryMap({ points, editable }: FarmBoundaryMapProps) {
 
 const styles = StyleSheet.create({
   container: {
-    minHeight: 180,
+    width: '100%',
+    minHeight: 280,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    padding: 20,
+    padding: 12,
     borderRadius: 16,
     backgroundColor: '#EEF3FB',
+  },
+  map: {
+    width: '100%',
+    height: 280,
+    borderWidth: 0,
   },
   title: {
     color: '#17243A',

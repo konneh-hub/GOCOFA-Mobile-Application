@@ -40,13 +40,17 @@ router.post('/', requirePermission(moduleResource, 'create'), async (request, re
   try {
     await client.query('BEGIN');
     const inserted = await client.query(
-      `INSERT INTO farms (farmer_id, boundary, area_hectares, registered_by)
-       SELECT farmers.id, $2::jsonb, $3, $4
+      `INSERT INTO farms (
+         farmer_id, latitude, longitude, boundary, area_hectares, registered_by
+       )
+       SELECT farmers.id, $2, $3, $4::jsonb, $5, $6
        FROM farmers
        WHERE farmers.id = $1
        RETURNING id`,
       [
         input.farmerId,
+        input.latitude,
+        input.longitude,
         JSON.stringify(input.boundary),
         input.areaHectares,
         request.auth.userId,
@@ -146,8 +150,10 @@ router.put('/:farmId', requirePermission(moduleResource, 'update'), async (reque
     const updated = await client.query(
       `UPDATE farms
        SET farmer_id = $2,
-           boundary = $3::jsonb,
-           area_hectares = $4,
+           latitude = $3,
+           longitude = $4,
+           boundary = $5::jsonb,
+           area_hectares = $6,
            verification_status = 'pending',
            rejection_reason = NULL,
            reviewed_by = NULL,
@@ -158,6 +164,8 @@ router.put('/:farmId', requirePermission(moduleResource, 'update'), async (reque
       [
         request.params.farmId,
         input.farmerId,
+        input.latitude,
+        input.longitude,
         JSON.stringify(input.boundary),
         input.areaHectares,
       ],
@@ -208,6 +216,7 @@ async function insertFarmPhotos(client, farmId, photos) {
 function queryFarmRows(pool, userId, farmId) {
   return pool.query(
     `SELECT farms.id, farms.farm_code, farms.farmer_id,
+            farms.latitude, farms.longitude,
             farmers.full_name AS farmer_name, farms.boundary, farms.area_hectares,
             farms.verification_status,
             CASE WHEN EXISTS (
@@ -259,6 +268,8 @@ function toFarmResponse(farm) {
     farmCode: farm.farm_code,
     farmerId: farm.farmer_id,
     farmerName: farm.farmer_name,
+    latitude: Number(farm.latitude),
+    longitude: Number(farm.longitude),
     boundary: farm.boundary,
     areaHectares: Number(farm.area_hectares),
     verificationStatus: farm.verification_status,

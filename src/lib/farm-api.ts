@@ -20,6 +20,8 @@ export type FarmRecord = {
   farmCode: string;
   farmerId: string;
   farmerName: string;
+  latitude: number;
+  longitude: number;
   boundary: GpsPoint[];
   areaHectares: number;
   verificationStatus: FarmVerificationStatus;
@@ -31,6 +33,8 @@ export type FarmRecord = {
 
 export type FarmInput = {
   farmerId: string;
+  latitude: number;
+  longitude: number;
   boundary: GpsPoint[];
   photos: FarmPhoto[];
 };
@@ -118,6 +122,10 @@ function parseFarm(value: unknown): FarmRecord {
     typeof value.farmCode !== 'string' ||
     typeof value.farmerId !== 'string' ||
     typeof value.farmerName !== 'string' ||
+    typeof value.latitude !== 'number' ||
+    !Number.isFinite(value.latitude) ||
+    typeof value.longitude !== 'number' ||
+    !Number.isFinite(value.longitude) ||
     !Array.isArray(value.boundary) ||
     typeof value.areaHectares !== 'number' ||
     !Number.isFinite(value.areaHectares) ||
@@ -134,6 +142,8 @@ function parseFarm(value: unknown): FarmRecord {
     farmCode: value.farmCode,
     farmerId: value.farmerId,
     farmerName: value.farmerName,
+    latitude: value.latitude,
+    longitude: value.longitude,
     boundary: value.boundary.map(parsePoint),
     areaHectares: value.areaHectares,
     verificationStatus: value.verificationStatus,

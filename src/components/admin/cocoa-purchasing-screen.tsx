@@ -14,6 +14,7 @@ import {
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
+import { FarmBoundaryMap } from '@/components/admin/farm-boundary-map';
 import { CloudinaryImageUploader } from '@/components/cloudinary-image-uploader';
 import type { CloudinaryImage } from '@/lib/cloudinary-api';
 import {
@@ -438,7 +439,7 @@ export function CocoaPurchasingScreen({
   return (
     <View style={styles.container}>
       <View style={styles.listHeader}>
-        <View>
+        <View style={styles.headerCopy}>
           <Text style={styles.sectionTitle}>Cocoa purchases</Text>
           <Text style={styles.helpText}>Record cocoa purchases for admin verification.</Text>
         </View>
@@ -782,6 +783,16 @@ export function CocoaPurchasingScreen({
                   <Text style={styles.timestamp}>Captured {formatTimestamp(location.capturedAt)}</Text>
                 </View>
               )}
+              {location && (
+                <View style={styles.locationMap}>
+                  <FarmBoundaryMap
+                    center={location}
+                    editable={false}
+                    onAddPoint={() => null}
+                    points={[location]}
+                  />
+                </View>
+              )}
 
               <View style={styles.sectionDivider} />
               <Text style={styles.fieldLabel}>Cocoa purchase photos</Text>
@@ -983,15 +994,17 @@ export function CocoaPurchasingScreen({
 const styles = StyleSheet.create({
   container: { gap: 14 },
   listHeader: {
-    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
+    gap: 12,
   },
-  sectionTitle: { color: colors.dark, fontSize: 18, fontWeight: '800' },
-  helpText: { color: colors.muted, fontSize: 13, lineHeight: 19 },
+  headerCopy: { alignItems: 'center', gap: 2 },
+  sectionTitle: { color: colors.dark, fontSize: 18, fontWeight: '800', textAlign: 'center' },
+  helpText: { color: colors.muted, fontSize: 13, lineHeight: 19, textAlign: 'center' },
   addButton: {
-    minHeight: 42,
+    alignSelf: 'center',
+    minWidth: 150,
+    minHeight: 46,
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1156,6 +1169,7 @@ const styles = StyleSheet.create({
   totalLabel: { color: colors.muted, fontSize: 12 },
   totalValue: { color: colors.blue, fontSize: 20, fontWeight: '800' },
   locationPanel: { gap: 4, padding: 12, borderRadius: 12, backgroundColor: colors.paleGreen },
+  locationMap: { width: '100%', overflow: 'hidden', borderRadius: 14 },
   locationText: { color: colors.green, fontSize: 14, fontWeight: '700' },
   photoRow: {
     flexDirection: 'row',
