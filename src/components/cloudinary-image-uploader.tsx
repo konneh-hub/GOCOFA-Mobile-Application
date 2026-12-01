@@ -10,7 +10,7 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 
-import type { CloudinaryImage } from '@/lib/cloudinary-api';
+import type { CloudinaryImage, ImageUploadScope } from '@/lib/cloudinary-api';
 import { uploadImage } from '@/lib/cloudinary-api';
 
 const colors = {
@@ -27,6 +27,7 @@ type CloudinaryImageUploaderProps = {
   token: string;
   imageUrl?: string | null;
   label?: string;
+  scope?: ImageUploadScope;
   onUploaded: (image: CloudinaryImage) => void | Promise<void>;
 };
 
@@ -34,6 +35,7 @@ export function CloudinaryImageUploader({
   token,
   imageUrl,
   label = 'Choose an image',
+  scope = 'farmer',
   onUploaded,
 }: CloudinaryImageUploaderProps) {
   const [previewUri, setPreviewUri] = useState(imageUrl ?? null);
@@ -85,7 +87,7 @@ export function CloudinaryImageUploader({
 
       setPreviewUri(asset.uri);
       setIsUploading(true);
-      const uploadedImage = await uploadImage(token, asset);
+      const uploadedImage = await uploadImage(token, asset, scope);
       await onUploaded(uploadedImage);
       setPreviewUri(uploadedImage.secureUrl);
     } catch (uploadError) {

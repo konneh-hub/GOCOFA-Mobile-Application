@@ -12,6 +12,8 @@ export type CloudinaryImage = {
   format: string;
 };
 
+export type ImageUploadScope = 'farmer' | 'farm';
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -27,6 +29,7 @@ function getApiUrl() {
 export async function uploadImage(
   token: string,
   asset: ImagePickerAsset,
+  scope: ImageUploadScope = 'farmer',
 ): Promise<CloudinaryImage> {
   const apiUrl = getApiUrl();
   const mimeType = asset.mimeType ?? 'image/jpeg';
@@ -35,7 +38,8 @@ export async function uploadImage(
   formData.append('file', asset.file ?? new File(asset.uri), name);
   let response: Response;
   try {
-    response = await fetch(`${apiUrl}/api/media/upload`, {
+    const uploadPath = scope === 'farm' ? '/api/media/farms/upload' : '/api/media/upload';
+    response = await fetch(`${apiUrl}${uploadPath}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       body: formData,

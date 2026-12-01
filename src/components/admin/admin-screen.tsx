@@ -46,6 +46,7 @@ import { AdminSidebar } from '@/components/admin/admin-sidebar';
 import { AdminUserRoleEditor } from '@/components/admin/admin-user-role-editor';
 import { AdminUserCreationForm } from '@/components/admin/admin-user-creation-form';
 import { FarmerManagementScreen } from '@/components/admin/farmer-management-screen';
+import { FarmMappingScreen } from '@/components/admin/farm-mapping-screen';
 
 type AdminView = 'dashboard' | AdminDirectoryRole | 'module';
 
@@ -542,7 +543,47 @@ export function AdminScreen({
                 />
               )}
 
-              {!error && view === 'module' && moduleId !== 'farmer-management' && (
+              {!error && view === 'module' && moduleId === 'farm-gps-mapping' && sessionToken && (
+                <FarmMappingScreen
+                  canCreate={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('farm-gps-mapping')}:create`,
+                    )
+                  }
+                  canCreateFarmer={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('farmer-management')}:create`,
+                    )
+                  }
+                  canDelete={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('farm-gps-mapping')}:delete`,
+                    )
+                  }
+                  canReadFarmers={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('farmer-management')}:read`,
+                    )
+                  }
+                  canUpdate={
+                    isAdministrator ||
+                    rolePermissions.includes(
+                      `${getAdminModulePermissionResource('farm-gps-mapping')}:update`,
+                    )
+                  }
+                  isAdmin={isAdministrator}
+                  token={sessionToken}
+                />
+              )}
+
+              {!error &&
+                view === 'module' &&
+                moduleId !== 'farmer-management' &&
+                moduleId !== 'farm-gps-mapping' && (
                 <View style={styles.modulePlaceholder}>
                   <View style={styles.placeholderIcon}>
                     <MaterialDesignIcons

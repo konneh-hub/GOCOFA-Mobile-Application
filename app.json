@@ -35,6 +35,12 @@
     "plugins": [
       "expo-router",
       [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Gocofa to capture GPS coordinates for farm boundaries."
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "Allow Gocofa to select images for uploads.",

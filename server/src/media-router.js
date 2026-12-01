@@ -19,7 +19,7 @@ function isCloudinaryConfigured() {
   return Boolean(cloudName && apiKey && apiSecret);
 }
 
-function createUploadSignature() {
+function createUploadSignature(uploadFolder) {
   const timestamp = Math.floor(Date.now() / 1000);
   const signatureBase = `folder=${uploadFolder}&timestamp=${timestamp}${config.cloudinary.apiSecret}`;
   return {
@@ -28,10 +28,8 @@ function createUploadSignature() {
   };
 }
 
-router.post(
-  '/signature',
-  requireAnyPermission('module_farmer_management', ['create', 'update']),
-  (_request, response) => {
+function signatureHandler(uploadFolder) {
+  return (_request, response) => {
     if (!isCloudinaryConfigured()) {
       return response.status(503).json({
         error: 'Cloudinary image uploads are not configured on the server.',
@@ -42,16 +40,13 @@ router.post(
       cloudName: config.cloudinary.cloudName,
       apiKey: config.cloudinary.apiKey,
       folder: uploadFolder,
-      ...createUploadSignature(),
+      ...createUploadSignature(uploadFolder),
     });
-  },
-);
+  };
+}
 
-router.post(
-  '/upload',
-  requireAnyPermission('module_farmer_management', ['create', 'update']),
-  upload.single('file'),
-  async (request, response) => {
+function uploadHandler(uploadFolder) {
+  return async (request, response) => {
     if (!request.file || !request.file.mimetype.startsWith('image/')) {
       return response.status(400).json({ error: 'Choose a supported image file.' });
     }
@@ -62,7 +57,7 @@ router.post(
     }
 
     const { cloudName, apiKey } = config.cloudinary;
-    const { timestamp, signature } = createUploadSignature();
+    const { timestamp, signature } = createUploadSignature(uploadFolder);
     const formData = new FormData();
     formData.append(
       'file',
@@ -117,7 +112,30 @@ router.post(
       height: payload.height,
       format: payload.format,
     });
-  },
+  };
+}
+
+router.post(
+  '/signature',
+  requireAnyPermission('module_farmer_management', ['create', 'update']),
+  signatureHandler(uploadFolder),
+);
+router.post(
+  '/upload',
+  requireAnyPermission('module_farmer_management', ['create', 'update']),
+  upload.single('file'),
+  uploadHandler(uploadFolder),
+);
+router.post(
+  '/farms/signature',
+  requireAnyPermission('module_farm_gps_mapping', ['create', 'update']),
+  signatureHandler('gocofa/farms'),
+);
+router.post(
+  '/farms/upload',
+  requireAnyPermission('module_farm_gps_mapping', ['create', 'update']),
+  upload.single('file'),
+  uploadHandler('gocofa/farms'),
 );
 
 router.use((error, _request, response, next) => {

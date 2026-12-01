@@ -1,7 +1,12 @@
 import { Router } from 'express';
 
 import { config } from './config.js';
-import { requireAdmin, requireAuth, requirePermission } from './middleware/auth.js';
+import {
+  requireAdmin,
+  requireAnyPermission,
+  requireAuth,
+  requirePermission,
+} from './middleware/auth.js';
 import {
   isValidUuid,
   parseFarmerInput,
@@ -14,7 +19,10 @@ const moduleResource = 'module_farmer_management';
 
 router.use(requireAuth);
 
-router.get('/provinces', requirePermission(moduleResource, 'read'), async (request, response) => {
+router.get(
+  '/provinces',
+  requireAnyPermission(moduleResource, ['read', 'create']),
+  async (request, response) => {
   const result = await request.app.locals.pool.query(
     'SELECT id, name FROM provinces ORDER BY sort_order, name',
   );
@@ -23,12 +31,13 @@ router.get('/provinces', requirePermission(moduleResource, 'read'), async (reque
       id: province.id,
       name: province.name,
     })),
-  });
+    },
+  );
 });
 
 router.get(
   '/provinces/:provinceId/chiefdoms',
-  requirePermission(moduleResource, 'read'),
+  requireAnyPermission(moduleResource, ['read', 'create']),
   async (request, response) => {
     const provinceId = Number(request.params.provinceId);
     if (!Number.isSafeInteger(provinceId) || provinceId < 1) {

@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   parseFarmerInput,
   parseFarmerReviewInput,
+  parseFarmInput,
   parseLoginInput,
   parseSignupInput,
   ValidationError,
@@ -112,6 +113,63 @@ test('farmer review accepts verification and requires a bounded rejection reason
   assert.deepEqual(parseFarmerReviewInput({ status: 'verified' }), {
     status: 'verified',
     rejectionReason: null,
+  });
+
+  test('farm registration calculates the enclosed area from validated GPS points', () => {
+    const farm = parseFarmInput({
+      farmerId: '00000000-0000-4000-8000-000000000099',
+      boundary: [
+        { latitude: 0, longitude: 0 },
+        { latitude: 0, longitude: 0.001 },
+        { latitude: 0.001, longitude: 0.001 },
+        { latitude: 0.001, longitude: 0 },
+      ],
+      areaHectares: 999999,
+      photos: [{
+        secureUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/farms/farm.jpg',
+        publicId: 'farms/farm',
+      }],
+    }, 'test-cloud');
+
+    assert.ok(farm.areaHectares > 0 && farm.areaHectares < 2);
+    assert.equal(farm.boundary.length, 4);
+    assert.deepEqual(farm.photos, [{
+      secureUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/farms/farm.jpg',
+      publicId: 'farms/farm',
+    }]);
+  });
+
+  test('farm registration rejects invalid or duplicate boundary points and foreign photo URLs', () => {
+    const validInput = {
+      farmerId: '00000000-0000-4000-8000-000000000099',
+      boundary: [
+        { latitude: 0, longitude: 0 },
+        { latitude: 0, longitude: 0.001 },
+        { latitude: 0.001, longitude: 0 },
+      ],
+      photos: [{
+        secureUrl: 'https://res.cloudinary.com/test-cloud/image/upload/v1/farm.jpg',
+        publicId: 'farm',
+      }],
+    };
+    assert.throws(
+      () => parseFarmInput({ ...validInput, boundary: [validInput.boundary[0], validInput.boundary[0], validInput.boundary[0]] }, 'test-cloud'),
+      /distinct points/,
+    );
+    assert.throws(
+      () => parseFarmInput({
+        ...validInput,
+        boundary: [{ latitude: 91, longitude: 0 }, ...validInput.boundary.slice(1)],
+      }, 'test-cloud'),
+      /invalid GPS coordinate/,
+    );
+    assert.throws(
+      () => parseFarmInput({
+        ...validInput,
+        photos: [{ ...validInput.photos[0], secureUrl: 'https://example.com/farm.jpg' }],
+      }, 'test-cloud'),
+      /valid farm photos/,
+    );
   });
   assert.deepEqual(
     parseFarmerReviewInput({ status: 'rejected', rejectionReason: '  Check the location.  ' }),
