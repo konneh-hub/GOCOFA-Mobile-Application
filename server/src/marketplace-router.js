@@ -37,6 +37,22 @@ function toOrderResponse(order) {
   };
 }
 
+function toCustomerOrderResponse(order) {
+  return {
+    orderNumber: order.order_number,
+    productCode: order.product_code,
+    productName: order.product_name,
+    quantityKg: Number(order.quantity_kg),
+    pricePerKg: Number(order.price_per_kg),
+    totalCost: Number(order.total_cost),
+    status: order.status,
+    createdAt: order.created_at,
+    reviewedAt: order.reviewed_at,
+    rejectionReason: order.rejection_reason,
+    isUnread: order.is_unread,
+  };
+}
+
 function toCartItemResponse(item) {
   return {
     product: {
@@ -106,6 +122,52 @@ router.get(
     return response.json({ orders: result.rows.map(toOrderResponse) });
   },
 );
+
+router.get('/orders/history', ...requireMarketplaceUser, async (request, response) => {
+  const pool = request.app.locals.pool;
+  const [ordersResult, unreadResult] = await Promise.all([
+    pool.query(
+      `SELECT customer_orders.order_number, customer_orders.product_code,
+              customer_orders.product_name, customer_orders.quantity_kg,
+              customer_orders.price_per_kg, customer_orders.total_cost,
+              customer_orders.status, customer_orders.created_at,
+              customer_orders.reviewed_at, customer_orders.rejection_reason,
+              (
+                customer_orders.status IN ('confirmed', 'rejected')
+                AND customer_orders.customer_read_at IS NULL
+              ) AS is_unread
+       FROM marketplace_order_requests AS customer_orders
+       WHERE customer_orders.buyer_id = $1
+       ORDER BY customer_orders.created_at DESC
+       LIMIT 500`,
+      [request.auth.userId],
+    ),
+    pool.query(
+      `SELECT COUNT(*)::INTEGER AS unread_count
+       FROM marketplace_order_requests
+       WHERE buyer_id = $1
+         AND status IN ('confirmed', 'rejected')
+         AND customer_read_at IS NULL`,
+      [request.auth.userId],
+    ),
+  ]);
+  return response.json({
+    orders: ordersResult.rows.map(toCustomerOrderResponse),
+    unreadCount: Number(unreadResult.rows[0]?.unread_count ?? 0),
+  });
+});
+
+router.put('/orders/history/read', ...requireMarketplaceUser, async (request, response) => {
+  await request.app.locals.pool.query(
+    `UPDATE marketplace_order_requests
+     SET customer_read_at = NOW()
+     WHERE buyer_id = $1
+       AND status IN ('confirmed', 'rejected')
+       AND customer_read_at IS NULL`,
+    [request.auth.userId],
+  );
+  return response.json({ unreadCount: 0 });
+});
 
 router.get('/products', async (request, response) => {
   const products = await queryProducts(request.app.locals.pool, null, true);

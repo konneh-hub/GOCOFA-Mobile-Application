@@ -81,7 +81,7 @@ Compose sets `DATABASE_HOST_OVERRIDE=host.docker.internal` and `REDIS_URL=redis:
 
 New clients use `/api/analytics/modules/:moduleId`; the API temporarily accepts the legacy misspelling `/api/analytics/mopdules/:moduleId` for already-running app bundles. Both routes enforce the same permissions.
 
-The Marketplace catalogue is public to browse. Registered `user` accounts get a buyer experience with Home, Favourites, Cart, and Settings, including search and date/location filters, saved favourites and cart, profile settings, and a per-account dark/light theme. Settings use a circular profile-photo editor for choosing or taking a photo, inline name/contact editing, a dedicated password-change screen, and sign-out within Settings. Guests can browse but must register and sign in to use these features. Adding a product to the cart does not reserve stock; checkout creates pending order requests for staff review without collecting payment.
+The Marketplace catalogue is public to browse. Registered `user` accounts get a buyer experience with Home, Favourites, Cart, and Settings, including search and date/location filters, saved favourites and cart, profile settings, and a per-account dark/light theme. The brand/account header is shown only on Home. Settings use a circular profile-photo editor for choosing or taking a photo, inline name/contact editing, a dedicated password-change screen, and sign-out within Settings. Guests can browse but must register and sign in to use these features. Adding a product to the cart does not reserve stock; checkout creates pending order requests for staff review without collecting payment.
 
 Run API validation tests with `cd server && npm test`.
 

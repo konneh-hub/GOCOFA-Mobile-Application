@@ -10,11 +10,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Link, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CloudinaryImageUploader } from '@/components/cloudinary-image-uploader';
+import { MarketplaceHeader } from '@/components/marketplace/marketplace-header';
 import {
   AuthApiError,
   changePassword,
@@ -32,8 +33,10 @@ import {
   checkoutMarketplaceCart,
   getMarketplaceCart,
   getMarketplaceFavorites,
+  getMarketplaceOrderHistory,
   getMarketplaceProducts,
   getMarketplaceTheme,
+  markMarketplaceOrderHistoryRead,
   removeMarketplaceCartItem,
   setMarketplaceFavorite,
   setMarketplaceTheme,
@@ -41,6 +44,7 @@ import {
 } from '@/lib/product-api';
 import type {
   MarketplaceCartItem,
+  MarketplaceOrderHistoryItem,
   MarketplaceOrderRequest,
   MarketplaceProduct,
   MarketplaceTheme,
@@ -48,7 +52,7 @@ import type {
 import type { AuthUser } from '@/lib/auth-api';
 import type { CloudinaryImage } from '@/lib/cloudinary-api';
 
-type MarketplaceTab = 'home' | 'favorites' | 'cart' | 'settings';
+type MarketplaceTab = 'home' | 'favorites' | 'cart' | 'notifications' | 'settings';
 type DateFilter = 'all' | 'latest' | 'yesterday' | 'this-week';
 type MaterialDesignIconName = ComponentProps<typeof MaterialDesignIcons>['name'];
 
@@ -115,6 +119,7 @@ const tabs: { id: MarketplaceTab; label: string; icon: MaterialDesignIconName }[
   { id: 'home', label: 'Home', icon: 'home-variant-outline' },
   { id: 'favorites', label: 'Favourites', icon: 'heart-outline' },
   { id: 'cart', label: 'Cart', icon: 'cart-outline' },
+  { id: 'notifications', label: 'Notifications', icon: 'bell-outline' },
   { id: 'settings', label: 'Settings', icon: 'cog-outline' },
 ];
 
@@ -155,34 +160,6 @@ function getStyles(palette: Palette) {
     safeArea: { flex: 1, backgroundColor: palette.background },
     app: { flex: 1, width: '100%', maxWidth: 1000, alignSelf: 'center' },
     content: { flexGrow: 1, padding: 18, paddingBottom: 24, gap: 18 },
-    topBar: {
-      minHeight: 50,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 12,
-      paddingHorizontal: 18,
-      borderBottomWidth: 1,
-      borderBottomColor: palette.border,
-    },
-    brand: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-    brandText: { color: palette.accent, fontSize: 13, fontWeight: '900', letterSpacing: 0.8 },
-    signIn: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 10, backgroundColor: palette.raised },
-    signInText: { color: palette.primary, fontSize: 13, fontWeight: '700' },
-    profileButton: { flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: 190 },
-    avatar: {
-      width: 36,
-      height: 36,
-      alignItems: 'center',
-      justifyContent: 'center',
-      overflow: 'hidden',
-      borderRadius: 18,
-      borderWidth: 1,
-      borderColor: palette.border,
-      backgroundColor: palette.raised,
-    },
-    avatarImage: { width: '100%', height: '100%' },
-    profileName: { flexShrink: 1, color: palette.text, fontSize: 12, fontWeight: '700' },
     intro: { gap: 5, paddingVertical: 2 },
     title: { color: palette.text, fontSize: 26, fontWeight: '900' },
     subtitle: { color: palette.muted, fontSize: 14, lineHeight: 20 },
@@ -295,7 +272,58 @@ function getStyles(palette: Palette) {
     tabButtonActive: { backgroundColor: palette.raised },
     tabLabel: { color: palette.muted, fontSize: 10, fontWeight: '600' },
     tabLabelActive: { color: palette.primary, fontWeight: '800' },
+    notificationIconWrap: { position: 'relative', paddingHorizontal: 4, paddingTop: 2 },
+    notificationBadge: {
+      position: 'absolute',
+      top: -5,
+      right: -7,
+      minWidth: 16,
+      height: 16,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 4,
+      borderRadius: 8,
+      backgroundColor: '#D92D20',
+    },
+    notificationBadgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '900' },
     sectionHeading: { color: palette.text, fontSize: 20, fontWeight: '800' },
+    orderHistoryList: { gap: 12 },
+    orderHistoryCard: {
+      gap: 9,
+      padding: 13,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: 14,
+      backgroundColor: palette.surface,
+    },
+    orderHistoryCardUnread: { borderColor: '#D92D20', borderWidth: 1.5 },
+    orderHistoryHeading: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    orderHistoryProduct: { flex: 1, color: palette.text, fontSize: 15, fontWeight: '800' },
+    orderStatusBadge: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 12 },
+    orderStatusPending: { backgroundColor: palette.raised },
+    orderStatusConfirmed: { backgroundColor: palette.successSurface },
+    orderStatusRejected: { backgroundColor: palette.dangerSurface },
+    orderStatusCancelled: { backgroundColor: palette.raised },
+    orderStatusText: { color: palette.muted, fontSize: 10, fontWeight: '800', textTransform: 'capitalize' },
+    orderStatusConfirmedText: { color: palette.success },
+    orderStatusRejectedText: { color: palette.danger },
+    orderHistoryNumber: { color: palette.muted, fontSize: 11 },
+    orderHistoryDetail: { color: palette.text, fontSize: 12 },
+    orderHistoryDate: { color: palette.muted, fontSize: 11 },
+    orderHistoryReason: { color: palette.danger, fontSize: 12, lineHeight: 17 },
+    orderNewBadge: {
+      alignSelf: 'flex-start',
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 10,
+      backgroundColor: '#D92D20',
+    },
+    orderNewBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '900' },
     cartList: { gap: 12 },
     cartCard: {
       flexDirection: 'row',
@@ -1033,34 +1061,19 @@ export function MarketplaceScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.app}>
-        <View style={styles.topBar}>
-          <View style={styles.brand}>
-            <MaterialDesignIcons color={palette.accent} name="storefront-outline" size={23} />
-            <Text style={styles.brandText}>GOCOFA MARKETPLACE</Text>
-          </View>
-          {accountState === 'guest' ? (
-            <Link asChild href="/">
-              <Pressable accessibilityRole="link" style={styles.signIn}>
-                <Text style={styles.signInText}>Sign in</Text>
-              </Pressable>
-            </Link>
-          ) : accountState === 'user' && profile ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Open settings for ${profile.fullName}`}
-              onPress={() => setTab('settings')}
-              style={styles.profileButton}>
-              <View style={styles.avatar}>
-                {profile.profilePhoto?.secureUrl ? (
-                  <Image source={{ uri: profile.profilePhoto.secureUrl }} style={styles.avatarImage} />
-                ) : (
-                  <MaterialDesignIcons color={palette.primary} name="account-outline" size={22} />
-                )}
-              </View>
-              <Text numberOfLines={1} style={styles.profileName}>{profile.fullName}</Text>
-            </Pressable>
-          ) : null}
-        </View>
+        {tab === 'home' && (
+          <MarketplaceHeader
+            accountState={accountState}
+            backgroundColor={palette.background}
+            borderColor={palette.border}
+            brandColor={palette.accent}
+            onOpenSettings={() => setTab('settings')}
+            primaryColor={palette.primary}
+            profile={profile}
+            raisedColor={palette.raised}
+            textColor={palette.text}
+          />
+        )}
 
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.intro}>

@@ -10,6 +10,7 @@ const { createApp } = await import('../src/app.js');
 const userId = '00000000-0000-4000-8000-000000000071';
 const agentId = '00000000-0000-4000-8000-000000000072';
 const deniedAgentId = '00000000-0000-4000-8000-000000000074';
+const otherUserId = '00000000-0000-4000-8000-000000000075';
 const product = {
   id: '00000000-0000-4000-8000-000000000073',
   product_code: 'GOCOFA-PROD-00000001',
@@ -37,7 +38,7 @@ function createMemoryPool() {
   const cart = new Map();
   let theme = 'dark';
   let nextOrderNumber = 1;
-  const roleFor = (id) => id === userId ? 'user' : 'agent';
+  const roleFor = (id) => id === userId || id === otherUserId ? 'user' : 'agent';
   const orderPermissions = new Map([
     [agentId, new Set(['read', 'update'])],
     [userId, new Set(['read', 'update'])],
@@ -72,6 +73,44 @@ function createMemoryPool() {
         const allowed = roleName !== 'user' &&
           (roleName === 'admin' || orderPermissions.get(values[0])?.has(values[2]));
         return { rowCount: allowed ? 1 : 0, rows: allowed ? [{}] : [] };
+      }
+      if (sql.includes('FROM marketplace_order_requests AS customer_orders')) {
+        return {
+          rows: orders
+            .filter((order) => order.buyer_id === values[0])
+            .map((order) => ({
+              order_number: order.order_number,
+              product_code: order.product_code,
+              product_name: order.product_name,
+              quantity_kg: order.quantity_kg,
+              price_per_kg: order.price_per_kg,
+              total_cost: order.total_cost,
+              status: order.status,
+              created_at: order.created_at,
+              reviewed_at: order.reviewed_at,
+              rejection_reason: order.rejection_reason,
+              is_unread: ['confirmed', 'rejected'].includes(order.status) && !order.customer_read_at,
+            })),
+        };
+      }
+      if (sql.includes('SELECT COUNT(*)::INTEGER AS unread_count')) {
+        const unreadCount = orders.filter((order) =>
+          order.buyer_id === values[0] &&
+          ['confirmed', 'rejected'].includes(order.status) &&
+          !order.customer_read_at,
+        ).length;
+        return { rows: [{ unread_count: unreadCount }] };
+      }
+      if (sql.includes('SET customer_read_at = NOW()')) {
+        const unreadOrders = orders.filter((order) =>
+          order.buyer_id === values[0] &&
+          ['confirmed', 'rejected'].includes(order.status) &&
+          !order.customer_read_at,
+        );
+        for (const order of unreadOrders) {
+          order.customer_read_at = '2026-12-01T14:00:00.000Z';
+        }
+        return { rowCount: unreadOrders.length, rows: [] };
       }
       if (sql.includes('FROM marketplace_order_requests AS orders')) {
         return { rows: orders.map(orderToResponse) };
@@ -196,6 +235,7 @@ function createMemoryPool() {
             const order = {
               id: `order-${nextOrderNumber}`,
               product_id: testProduct.id,
+              buyer_id: values[0],
               order_number: `GOCOFA-ORD-${String(nextOrderNumber++).padStart(8, '0')}`,
               product_code: values[2],
               product_name: values[3],
@@ -207,6 +247,7 @@ function createMemoryPool() {
               reviewed_at: null,
               reviewed_by: null,
               rejection_reason: null,
+              customer_read_at: null,
             };
             orders.push(order);
             return { rows: [order] };
@@ -384,6 +425,91 @@ test('order review is permission-gated and customer roles cannot access internal
     },
   );
   assert.equal(deniedReviewResponse.status, 403);
+});
+
+test('customers can view their private order history and clear only their own update count', async (context) => {
+  const { baseUrl, pool } = await startServer(context);
+  const root = `${baseUrl}/api/marketplace/orders/history`;
+  const userHeaders = { Authorization: `Bearer ${tokenFor(userId)}` };
+
+  pool.orders.push(
+    {
+      id: 'my-confirmed-order',
+      buyer_id: userId,
+      order_number: 'GOCOFA-ORD-00000011',
+      product_code: product.product_code,
+      product_name: product.name,
+      quantity_kg: '2.500',
+      price_per_kg: '8.50',
+      total_cost: '21.25',
+      status: 'confirmed',
+      created_at: '2026-12-01T12:00:00.000Z',
+      reviewed_at: '2026-12-01T13:00:00.000Z',
+      rejection_reason: null,
+      customer_read_at: null,
+    },
+    {
+      id: 'my-pending-order',
+      buyer_id: userId,
+      order_number: 'GOCOFA-ORD-00000012',
+      product_code: product.product_code,
+      product_name: product.name,
+      quantity_kg: '1.000',
+      price_per_kg: '8.50',
+      total_cost: '8.50',
+      status: 'pending',
+      created_at: '2026-12-01T11:00:00.000Z',
+      reviewed_at: null,
+      rejection_reason: null,
+      customer_read_at: null,
+    },
+    {
+      id: 'another-users-order',
+      buyer_id: otherUserId,
+      order_number: 'GOCOFA-ORD-00000013',
+      product_code: product.product_code,
+      product_name: product.name,
+      quantity_kg: '4.000',
+      price_per_kg: '8.50',
+      total_cost: '34.00',
+      status: 'rejected',
+      created_at: '2026-12-01T10:00:00.000Z',
+      reviewed_at: '2026-12-01T10:30:00.000Z',
+      rejection_reason: 'Availability changed',
+      customer_read_at: null,
+    },
+  );
+
+  const guestResponse = await fetch(root);
+  assert.equal(guestResponse.status, 401);
+
+  const agentResponse = await fetch(root, {
+    headers: { Authorization: `Bearer ${tokenFor(agentId)}` },
+  });
+  assert.equal(agentResponse.status, 403);
+
+  const historyResponse = await fetch(root, { headers: userHeaders });
+  assert.equal(historyResponse.status, 200);
+  const history = await historyResponse.json();
+  assert.equal(history.orders.length, 2);
+  assert.equal(history.unreadCount, 1);
+  assert.deepEqual(history.orders.map((order) => order.status).sort(), ['confirmed', 'pending']);
+  assert.equal(history.orders.find((order) => order.status === 'confirmed').isUnread, true);
+  assert.equal(history.orders.some((order) => order.orderNumber === 'GOCOFA-ORD-00000013'), false);
+
+  const markRead = await fetch(`${root}/read`, {
+    method: 'PUT',
+    headers: userHeaders,
+  });
+  assert.equal(markRead.status, 200);
+  assert.equal((await markRead.json()).unreadCount, 0);
+  assert.ok(pool.orders.find((order) => order.id === 'my-confirmed-order').customer_read_at);
+  assert.equal(pool.orders.find((order) => order.id === 'another-users-order').customer_read_at, null);
+
+  const refreshedHistory = await fetch(root, { headers: userHeaders });
+  const refreshed = await refreshedHistory.json();
+  assert.equal(refreshed.unreadCount, 0);
+  assert.equal(refreshed.orders.find((order) => order.status === 'confirmed').isUnread, false);
 });
 
 test('confirming orders atomically consumes stock and rejects later over-capacity confirmations', async (context) => {
