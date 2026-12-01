@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -28,6 +28,7 @@ type CloudinaryImageUploaderProps = {
   imageUrl?: string | null;
   label?: string;
   scope?: ImageUploadScope;
+  variant?: 'default' | 'avatar';
   onUploaded: (image: CloudinaryImage) => void | Promise<void>;
 };
 
@@ -36,15 +37,20 @@ export function CloudinaryImageUploader({
   imageUrl,
   label = 'Choose an image',
   scope = 'farmer',
+  variant = 'default',
   onUploaded,
 }: CloudinaryImageUploaderProps) {
-  const [previewUri, setPreviewUri] = useState(imageUrl ?? null);
+  const [selectedPreview, setSelectedPreview] = useState<{
+    basedOnUrl: string | null;
+    uri: string;
+  } | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [isAvatarActionsOpen, setIsAvatarActionsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setPreviewUri(imageUrl ?? null);
-  }, [imageUrl]);
+  const previewUri =
+    selectedPreview?.basedOnUrl === (imageUrl ?? null)
+      ? selectedPreview.uri
+      : imageUrl ?? null;
 
   const selectAndUpload = async (source: 'camera' | 'library') => {
     setError(null);
@@ -85,17 +91,78 @@ export function CloudinaryImageUploader({
         throw new Error('Choose a supported image file.');
       }
 
-      setPreviewUri(asset.uri);
+      setSelectedPreview({ basedOnUrl: imageUrl ?? null, uri: asset.uri });
       setIsUploading(true);
       const uploadedImage = await uploadImage(token, asset, scope);
       await onUploaded(uploadedImage);
-      setPreviewUri(uploadedImage.secureUrl);
+      setSelectedPreview({ basedOnUrl: imageUrl ?? null, uri: uploadedImage.secureUrl });
     } catch (uploadError) {
+      setSelectedPreview(null);
       setError(uploadError instanceof Error ? uploadError.message : 'Unable to upload this image.');
     } finally {
       setIsUploading(false);
     }
   };
+
+  if (variant === 'avatar') {
+    return (
+      <View style={styles.avatarContainer}>
+        <View style={styles.avatarWrap}>
+          <View style={styles.avatarPreview}>
+            {previewUri ? (
+              <Image accessibilityLabel="Profile photo" source={{ uri: previewUri }} style={styles.avatarImage} />
+            ) : (
+              <MaterialDesignIcons color={colors.muted} name="account-outline" size={44} />
+            )}
+            {isUploading && (
+              <View style={styles.avatarUploadOverlay}>
+                <ActivityIndicator color={colors.white} />
+              </View>
+            )}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isAvatarActionsOpen ? 'Close profile photo options' : 'Edit profile photo'}
+            disabled={isUploading}
+            onPress={() => setIsAvatarActionsOpen((open) => !open)}
+            style={styles.avatarEditButton}>
+            <MaterialDesignIcons color={colors.white} name={isUploading ? 'loading' : 'pencil'} size={18} />
+          </Pressable>
+        </View>
+        {isAvatarActionsOpen && (
+          <View style={styles.avatarActions}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={isUploading}
+              onPress={() => {
+                setIsAvatarActionsOpen(false);
+                void selectAndUpload('library');
+              }}
+              style={styles.avatarActionButton}>
+              <MaterialDesignIcons color={colors.blue} name="image-outline" size={18} />
+              <Text style={styles.avatarActionLabel}>Choose photo</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={isUploading}
+              onPress={() => {
+                setIsAvatarActionsOpen(false);
+                void selectAndUpload('camera');
+              }}
+              style={styles.avatarActionButton}>
+              <MaterialDesignIcons color={colors.blue} name="camera-outline" size={18} />
+              <Text style={styles.avatarActionLabel}>Take photo</Text>
+            </Pressable>
+          </View>
+        )}
+        {error && (
+          <Text accessibilityLiveRegion="polite" style={styles.error}>
+            {error}
+          </Text>
+        )}
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -152,6 +219,69 @@ const styles = StyleSheet.create({
   container: {
     gap: 10,
     width: '100%',
+  },
+  avatarContainer: {
+    alignItems: 'center',
+    gap: 12,
+    width: '100%',
+  },
+  avatarWrap: {
+    position: 'relative',
+  },
+  avatarPreview: {
+    width: 112,
+    height: 112,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 56,
+    borderWidth: 2,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+  },
+  avatarUploadOverlay: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(23, 36, 58, 0.58)',
+  },
+  avatarEditButton: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 18,
+    borderWidth: 2,
+    borderColor: colors.white,
+    backgroundColor: colors.blue,
+  },
+  avatarActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  avatarActionButton: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    backgroundColor: colors.white,
+  },
+  avatarActionLabel: {
+    color: colors.blue,
+    fontSize: 12,
+    fontWeight: '700',
   },
   actions: {
     flexDirection: 'row',

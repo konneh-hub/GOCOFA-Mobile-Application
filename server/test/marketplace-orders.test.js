@@ -33,6 +33,9 @@ function tokenFor(id) {
 function createMemoryPool() {
   const orders = [];
   const testProduct = { ...product };
+  const favorites = new Set();
+  const cart = new Map();
+  let theme = 'dark';
   let nextOrderNumber = 1;
   const roleFor = (id) => id === userId ? 'user' : 'agent';
   const orderPermissions = new Map([
@@ -60,6 +63,10 @@ function createMemoryPool() {
     orders,
     product: testProduct,
     async query(sql, values = []) {
+      if (sql.includes('roles.name = $2')) {
+        const allowed = roleFor(values[0]) === values[1];
+        return { rowCount: allowed ? 1 : 0, rows: allowed ? [{}] : [] };
+      }
       if (sql.includes('permissions.resource = $2')) {
         const roleName = roleFor(values[0]);
         const allowed = roleName !== 'user' &&
@@ -68,6 +75,58 @@ function createMemoryPool() {
       }
       if (sql.includes('FROM marketplace_order_requests AS orders')) {
         return { rows: orders.map(orderToResponse) };
+      }
+      if (sql.includes('FROM marketplace_favorites AS favorites')) {
+        return {
+          rows: [...favorites].map((productCode) => ({ product_code: productCode })),
+          rowCount: favorites.size,
+        };
+      }
+      if (sql.includes('INSERT INTO marketplace_favorites')) {
+        if (
+          values[1] !== testProduct.product_code ||
+          !testProduct.available ||
+          Number(testProduct.quantity_kg) <= Number(testProduct.fulfilled_quantity_kg)
+        ) {
+          return { rowCount: 0, rows: [] };
+        }
+        favorites.add(values[1]);
+        return { rowCount: 1, rows: [{ product_id: testProduct.id }] };
+      }
+      if (sql.includes('SELECT 1') && sql.includes('marketplace_favorites')) {
+        const exists = favorites.has(values[1]);
+        return { rowCount: exists ? 1 : 0, rows: exists ? [{}] : [] };
+      }
+      if (sql.startsWith('DELETE FROM marketplace_favorites')) {
+        favorites.delete(values[1]);
+        return { rows: [] };
+      }
+      if (sql.includes('FROM marketplace_cart_items AS cart')) {
+        return {
+          rows: [...cart.entries()].map(([productId, quantityKg]) => ({
+            product_code: testProduct.product_code,
+            name: testProduct.name,
+            photo_secure_url: 'https://res.cloudinary.com/test-cloud/image/upload/v1/cocoa.jpg',
+            photo_public_id: 'cocoa',
+            origin_district: 'Kono',
+            origin_chiefdom: 'Dama',
+            origin_community: 'Kono Town',
+            quantity_kg: (Number(testProduct.quantity_kg) - Number(testProduct.fulfilled_quantity_kg)).toFixed(3),
+            price_per_kg: testProduct.price_per_kg,
+            available: testProduct.available,
+            verification_status: testProduct.verification_status,
+            product_created_at: '2026-12-01T10:00:00.000Z',
+            cart_quantity_kg: quantityKg,
+            product_id: productId,
+          })),
+        };
+      }
+      if (sql.startsWith('INSERT INTO marketplace_user_preferences')) {
+        if (values.length > 1) theme = values[1];
+        return { rowCount: 1, rows: [{ theme }] };
+      }
+      if (sql.includes('SELECT theme FROM marketplace_user_preferences')) {
+        return { rows: [{ theme }] };
       }
       throw new Error(`Unexpected Marketplace query: ${sql}`);
     },
@@ -95,6 +154,41 @@ function createMemoryPool() {
           }
           if (sql.includes('SELECT quantity_kg, fulfilled_quantity_kg') && sql.includes('FROM products')) {
             return { rows: [testProduct] };
+          }
+          if (sql.includes('SELECT id, quantity_kg - fulfilled_quantity_kg') && sql.includes('FROM products')) {
+            return values[0] === testProduct.product_code
+              ? {
+                  rows: [{
+                    id: testProduct.id,
+                    remaining_quantity_kg: Number(testProduct.quantity_kg) - Number(testProduct.fulfilled_quantity_kg),
+                    available: testProduct.available,
+                    verification_status: testProduct.verification_status,
+                  }],
+                }
+              : { rows: [] };
+          }
+          if (sql.includes('INSERT INTO marketplace_cart_items')) {
+            cart.set(values[1], values[2]);
+            return { rows: [] };
+          }
+          if (sql.includes('FOR UPDATE OF cart, products')) {
+            return {
+              rows: [...cart.entries()].map(([productId, quantityKg]) => ({
+                id: productId,
+                product_code: testProduct.product_code,
+                name: testProduct.name,
+                remaining_quantity_kg: Number(testProduct.quantity_kg) - Number(testProduct.fulfilled_quantity_kg),
+                price_per_kg: testProduct.price_per_kg,
+                available: testProduct.available,
+                verification_status: testProduct.verification_status,
+                quantity_kg: quantityKg,
+              })),
+              rowCount: cart.size,
+            };
+          }
+          if (sql.startsWith('DELETE FROM marketplace_cart_items')) {
+            cart.clear();
+            return { rows: [] };
           }
           if (sql.includes('INSERT INTO marketplace_order_requests')) {
             const quantityKg = Number(values[4]);
@@ -415,4 +509,96 @@ test('rejecting an order requires a reason and does not change stock', async (co
   assert.equal(reviewedOrder.status, 'rejected');
   assert.equal(reviewedOrder.rejectionReason, 'Availability changed');
   assert.equal(pool.product.fulfilled_quantity_kg, '0.000');
+});
+
+test('favorites and cart are private to customer accounts and cart checkout clears items without reserving stock', async (context) => {
+  const { baseUrl, pool } = await startServer(context);
+  const root = `${baseUrl}/api/marketplace`;
+  const userHeaders = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${tokenFor(userId)}`,
+  };
+  const agentHeaders = { Authorization: `Bearer ${tokenFor(agentId)}` };
+
+  const deniedFavorites = await fetch(`${root}/favorites`, { headers: agentHeaders });
+  assert.equal(deniedFavorites.status, 403);
+
+  const addFavorite = await fetch(`${root}/favorites/${product.product_code}`, {
+    method: 'PUT',
+    headers: userHeaders,
+  });
+  assert.equal(addFavorite.status, 204);
+  const favorites = await fetch(`${root}/favorites`, {
+    headers: { Authorization: userHeaders.Authorization },
+  });
+  assert.deepEqual((await favorites.json()).favorites, [product.product_code]);
+
+  const addToCart = await fetch(`${root}/cart/${product.product_code}`, {
+    method: 'PUT',
+    headers: userHeaders,
+    body: JSON.stringify({ quantityKg: 2 }),
+  });
+  assert.equal(addToCart.status, 200);
+  const cartResponse = await fetch(`${root}/cart`, {
+    headers: { Authorization: userHeaders.Authorization },
+  });
+  const cart = await cartResponse.json();
+  assert.equal(cart.items.length, 1);
+  assert.equal(cart.items[0].quantityKg, 2);
+  assert.equal(cart.items[0].product.productCode, product.product_code);
+
+  const excessiveCartQuantity = await fetch(`${root}/cart/${product.product_code}`, {
+    method: 'PUT',
+    headers: userHeaders,
+    body: JSON.stringify({ quantityKg: 20 }),
+  });
+  assert.equal(excessiveCartQuantity.status, 409);
+
+  const checkout = await fetch(`${root}/cart/checkout`, {
+    method: 'POST',
+    headers: { Authorization: userHeaders.Authorization },
+  });
+  assert.equal(checkout.status, 201);
+  const { orders } = await checkout.json();
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].quantityKg, 2);
+  assert.equal(orders[0].status, 'pending');
+  assert.equal(pool.product.fulfilled_quantity_kg, '0.000');
+
+  const emptyCart = await fetch(`${root}/cart`, {
+    headers: { Authorization: userHeaders.Authorization },
+  });
+  assert.deepEqual((await emptyCart.json()).items, []);
+
+  const removeFavorite = await fetch(`${root}/favorites/${product.product_code}`, {
+    method: 'DELETE',
+    headers: { Authorization: userHeaders.Authorization },
+  });
+  assert.equal(removeFavorite.status, 204);
+});
+
+test('Marketplace dark-mode preferences are saved per registered account', async (context) => {
+  const { baseUrl } = await startServer(context);
+  const endpoint = `${baseUrl}/api/marketplace/preferences`;
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${tokenFor(userId)}`,
+  };
+
+  const defaultPreference = await fetch(endpoint, { headers });
+  assert.equal((await defaultPreference.json()).theme, 'dark');
+
+  const updatePreference = await fetch(endpoint, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ theme: 'light' }),
+  });
+  assert.equal((await updatePreference.json()).theme, 'light');
+
+  const invalidPreference = await fetch(endpoint, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ theme: 'system' }),
+  });
+  assert.equal(invalidPreference.status, 400);
 });

@@ -38,6 +38,22 @@ export async function requireAdmin(request, response, next) {
   return next();
 }
 
+export function requireRole(roleName) {
+  return async (request, response, next) => {
+    const result = await request.app.locals.pool.query(
+      `SELECT 1
+       FROM users
+       JOIN roles ON roles.id = users.role_id
+       WHERE users.id = $1 AND roles.name = $2`,
+      [request.auth.userId, roleName],
+    );
+    if (result.rowCount === 0) {
+      return response.status(403).json({ error: 'Permission denied.' });
+    }
+    return next();
+  };
+}
+
 export function requirePermission(resource, action) {
   return async (request, response, next) => {
     const result = await request.app.locals.pool.query(

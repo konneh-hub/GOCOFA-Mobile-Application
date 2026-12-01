@@ -149,6 +149,11 @@ router.post(
   upload.single('file'),
   uploadHandler('gocofa/products'),
 );
+router.post(
+  '/profile/upload',
+  upload.single('file'),
+  uploadHandler('gocofa/user-profiles'),
+);
 
 router.use((error, _request, response, next) => {
   if (!(error instanceof multer.MulterError)) {

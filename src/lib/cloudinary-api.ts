@@ -13,7 +13,7 @@ export type CloudinaryImage = {
   format: string;
 };
 
-export type ImageUploadScope = 'farmer' | 'farm' | 'purchase' | 'product';
+export type ImageUploadScope = 'farmer' | 'farm' | 'purchase' | 'product' | 'profile';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -31,9 +31,11 @@ export async function uploadImage(
   formData.append('file', asset.file ?? new File(asset.uri), name);
   let response: Response;
   try {
-    const uploadPath = scope === 'farm'
-      ? '/api/media/farms/upload'
-      : scope === 'purchase'
+    const uploadPath = scope === 'profile'
+      ? '/api/media/profile/upload'
+      : scope === 'farm'
+        ? '/api/media/farms/upload'
+        : scope === 'purchase'
         ? '/api/media/purchases/upload'
         : scope === 'product'
           ? '/api/media/products/upload'

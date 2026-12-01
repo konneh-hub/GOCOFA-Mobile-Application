@@ -8,8 +8,13 @@ import {
   parseFarmInput,
   parseLoginInput,
   parseMarketplaceOrderReviewInput,
+  parseMarketplaceCartQuantityInput,
+  parseMarketplaceThemeInput,
+  parsePasswordChangeInput,
   parseProductInput,
   parseSignupInput,
+  parseUserProfileInput,
+  parseUserProfilePhotoInput,
   ValidationError,
 } from '../src/validation.js';
 
@@ -59,6 +64,69 @@ test('signup rejects short passwords and invalid phone numbers', () => {
   assert.throws(
     () => parseSignupInput({ fullName: 'Ada', phone: '+232123', password: 'long enough' }),
     /valid \+232 phone number/,
+  );
+});
+
+test('user profile changes preserve the registered contact method and require its password', () => {
+  assert.deepEqual(parseUserProfileInput({
+    fullName: '  Ada   Lovelace ',
+    email: ' ADA@EXAMPLE.COM ',
+    currentPassword: 'correct horse battery',
+  }), {
+    fullName: 'Ada Lovelace',
+    contact: {
+      email: 'ada@example.com',
+      phone: null,
+    },
+    currentPassword: 'correct horse battery',
+  });
+  assert.throws(
+    () => parseUserProfileInput({ fullName: 'Ada', phone: '+23276123456' }),
+    /current password/,
+  );
+  assert.throws(
+    () => parseUserProfileInput({
+      fullName: 'Ada',
+      email: 'ada@example.com',
+      phone: '+23276123456',
+      currentPassword: 'correct horse battery',
+    }),
+    /only the contact method/,
+  );
+});
+
+test('password changes validate current and new password values', () => {
+  assert.deepEqual(
+    parsePasswordChangeInput({
+      currentPassword: 'current password',
+      newPassword: 'a different password',
+    }),
+    {
+      currentPassword: 'current password',
+      newPassword: 'a different password',
+    },
+  );
+  assert.throws(
+    () => parsePasswordChangeInput({
+      currentPassword: 'same password',
+      newPassword: 'same password',
+    }),
+    /different from your current password/,
+  );
+});
+
+test('Marketplace cart quantities and theme preferences are validated', () => {
+  assert.deepEqual(parseMarketplaceCartQuantityInput({ quantityKg: '3.500' }), {
+    quantityKg: '3.500',
+  });
+  assert.throws(
+    () => parseMarketplaceCartQuantityInput({ quantityKg: '0' }),
+    /positive number/,
+  );
+  assert.deepEqual(parseMarketplaceThemeInput({ theme: 'dark' }), { theme: 'dark' });
+  assert.throws(
+    () => parseMarketplaceThemeInput({ theme: 'system' }),
+    /dark or light/,
   );
 });
 

@@ -19,6 +19,13 @@ export type ProductInventorySource = {
   photo: ProductPhoto;
 };
 
+export type MarketplaceCartItem = {
+  product: MarketplaceProduct;
+  quantityKg: number;
+};
+
+export type MarketplaceTheme = 'dark' | 'light';
+
 export type ProductRecord = {
   id: string;
   productCode: string;
@@ -52,6 +59,7 @@ export type MarketplaceProduct = Pick<
   | 'quantityKg'
   | 'pricePerKg'
   | 'available'
+  | 'createdAt'
 >;
 
 export type MarketplaceOrderRequest = {
@@ -88,6 +96,66 @@ export type CreateProductInput = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseMarketplaceProduct(value: unknown): MarketplaceProduct {
+  if (
+    !isRecord(value) ||
+    typeof value.productCode !== 'string' ||
+    typeof value.name !== 'string' ||
+    !(typeof value.originDistrict === 'string' || value.originDistrict === null) ||
+    !(typeof value.originChiefdom === 'string' || value.originChiefdom === null) ||
+    !(typeof value.originCommunity === 'string' || value.originCommunity === null) ||
+    typeof value.quantityKg !== 'number' ||
+    !Number.isFinite(value.quantityKg) ||
+    typeof value.pricePerKg !== 'number' ||
+    !Number.isFinite(value.pricePerKg) ||
+    typeof value.available !== 'boolean' ||
+    typeof value.createdAt !== 'string'
+  ) {
+    throw new Error('The server returned an invalid Marketplace product.');
+  }
+  return {
+    productCode: value.productCode,
+    name: value.name,
+    photo: parsePhoto(value.photo),
+    originDistrict: value.originDistrict,
+    originChiefdom: value.originChiefdom,
+    originCommunity: value.originCommunity,
+    quantityKg: value.quantityKg,
+    pricePerKg: value.pricePerKg,
+    available: value.available,
+    createdAt: value.createdAt,
+  };
+}
+
+function parseMarketplaceOrderRequest(value: unknown): MarketplaceOrderRequest {
+  if (
+    !isRecord(value) ||
+    typeof value.orderNumber !== 'string' ||
+    typeof value.productCode !== 'string' ||
+    typeof value.productName !== 'string' ||
+    typeof value.quantityKg !== 'number' ||
+    !Number.isFinite(value.quantityKg) ||
+    typeof value.pricePerKg !== 'number' ||
+    !Number.isFinite(value.pricePerKg) ||
+    typeof value.totalCost !== 'number' ||
+    !Number.isFinite(value.totalCost) ||
+    value.status !== 'pending' ||
+    typeof value.createdAt !== 'string'
+  ) {
+    throw new Error('The server returned an invalid Marketplace order.');
+  }
+  return {
+    orderNumber: value.orderNumber,
+    productCode: value.productCode,
+    productName: value.productName,
+    quantityKg: value.quantityKg,
+    pricePerKg: value.pricePerKg,
+    totalCost: value.totalCost,
+    status: value.status,
+    createdAt: value.createdAt,
+  };
 }
 
 function isVerificationStatus(value: unknown): value is ProductVerificationStatus {
@@ -354,34 +422,7 @@ export async function getMarketplaceProducts(): Promise<MarketplaceProduct[]> {
   if (!isRecord(payload) || !Array.isArray(payload.products)) {
     throw new Error('The server returned an invalid Marketplace response.');
   }
-  return payload.products.map((value): MarketplaceProduct => {
-    if (
-      !isRecord(value) ||
-      typeof value.productCode !== 'string' ||
-      typeof value.name !== 'string' ||
-      !(typeof value.originDistrict === 'string' || value.originDistrict === null) ||
-      !(typeof value.originChiefdom === 'string' || value.originChiefdom === null) ||
-      !(typeof value.originCommunity === 'string' || value.originCommunity === null) ||
-      typeof value.quantityKg !== 'number' ||
-      !Number.isFinite(value.quantityKg) ||
-      typeof value.pricePerKg !== 'number' ||
-      !Number.isFinite(value.pricePerKg) ||
-      typeof value.available !== 'boolean'
-    ) {
-      throw new Error('The server returned an invalid Marketplace product.');
-    }
-    return {
-      productCode: value.productCode,
-      name: value.name,
-      photo: parsePhoto(value.photo),
-      originDistrict: value.originDistrict,
-      originChiefdom: value.originChiefdom,
-      originCommunity: value.originCommunity,
-      quantityKg: value.quantityKg,
-      pricePerKg: value.pricePerKg,
-      available: value.available,
-    };
-  });
+  return payload.products.map(parseMarketplaceProduct);
 }
 
 export async function createMarketplaceOrder(
@@ -396,33 +437,103 @@ export async function createMarketplaceOrder(
   if (!isRecord(payload) || !isRecord(payload.order)) {
     throw new Error('The server returned an invalid Marketplace order response.');
   }
+  return parseMarketplaceOrderRequest(payload.order);
+}
 
-  const order = payload.order;
+export async function getMarketplaceFavorites(token: string): Promise<string[]> {
+  const payload = await requestProductJson(token, '/api/marketplace/favorites');
   if (
-    typeof order.orderNumber !== 'string' ||
-    typeof order.productCode !== 'string' ||
-    typeof order.productName !== 'string' ||
-    typeof order.quantityKg !== 'number' ||
-    !Number.isFinite(order.quantityKg) ||
-    typeof order.pricePerKg !== 'number' ||
-    !Number.isFinite(order.pricePerKg) ||
-    typeof order.totalCost !== 'number' ||
-    !Number.isFinite(order.totalCost) ||
-    order.status !== 'pending' ||
-    typeof order.createdAt !== 'string'
+    !isRecord(payload) ||
+    !Array.isArray(payload.favorites) ||
+    payload.favorites.some((productCode) => typeof productCode !== 'string')
   ) {
-    throw new Error('The server returned an invalid Marketplace order.');
+    throw new Error('The server returned an invalid Marketplace favorites response.');
   }
-  return {
-    orderNumber: order.orderNumber,
-    productCode: order.productCode,
-    productName: order.productName,
-    quantityKg: order.quantityKg,
-    pricePerKg: order.pricePerKg,
-    totalCost: order.totalCost,
-    status: order.status,
-    createdAt: order.createdAt,
-  };
+  return payload.favorites;
+}
+
+export async function setMarketplaceFavorite(
+  token: string,
+  productCode: string,
+  favorite: boolean,
+): Promise<void> {
+  await requestProductJson(
+    token,
+    `/api/marketplace/favorites/${encodeURIComponent(productCode)}`,
+    { method: favorite ? 'PUT' : 'DELETE' },
+  );
+}
+
+export async function getMarketplaceCart(token: string): Promise<MarketplaceCartItem[]> {
+  const payload = await requestProductJson(token, '/api/marketplace/cart');
+  if (!isRecord(payload) || !Array.isArray(payload.items)) {
+    throw new Error('The server returned an invalid Marketplace cart response.');
+  }
+  return payload.items.map((item): MarketplaceCartItem => {
+    if (
+      !isRecord(item) ||
+      typeof item.quantityKg !== 'number' ||
+      !Number.isFinite(item.quantityKg)
+    ) {
+      throw new Error('The server returned an invalid Marketplace cart item.');
+    }
+    return { product: parseMarketplaceProduct(item.product), quantityKg: item.quantityKg };
+  });
+}
+
+export async function updateMarketplaceCartItem(
+  token: string,
+  productCode: string,
+  quantityKg: number,
+): Promise<MarketplaceCartItem[]> {
+  await requestProductJson(
+    token,
+    `/api/marketplace/cart/${encodeURIComponent(productCode)}`,
+    { method: 'PUT', body: JSON.stringify({ quantityKg }) },
+  );
+  return getMarketplaceCart(token);
+}
+
+export async function removeMarketplaceCartItem(token: string, productCode: string) {
+  await requestProductJson(
+    token,
+    `/api/marketplace/cart/${encodeURIComponent(productCode)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export async function checkoutMarketplaceCart(
+  token: string,
+): Promise<MarketplaceOrderRequest[]> {
+  const payload = await requestProductJson(token, '/api/marketplace/cart/checkout', {
+    method: 'POST',
+  });
+  if (!isRecord(payload) || !Array.isArray(payload.orders)) {
+    throw new Error('The server returned an invalid Marketplace checkout response.');
+  }
+  return payload.orders.map(parseMarketplaceOrderRequest);
+}
+
+export async function getMarketplaceTheme(token: string): Promise<MarketplaceTheme> {
+  const payload = await requestProductJson(token, '/api/marketplace/preferences');
+  if (!isRecord(payload) || (payload.theme !== 'dark' && payload.theme !== 'light')) {
+    throw new Error('The server returned an invalid Marketplace preferences response.');
+  }
+  return payload.theme;
+}
+
+export async function setMarketplaceTheme(
+  token: string,
+  theme: MarketplaceTheme,
+): Promise<MarketplaceTheme> {
+  const payload = await requestProductJson(token, '/api/marketplace/preferences', {
+    method: 'PUT',
+    body: JSON.stringify({ theme }),
+  });
+  if (!isRecord(payload) || (payload.theme !== 'dark' && payload.theme !== 'light')) {
+    throw new Error('The server returned an invalid Marketplace preferences response.');
+  }
+  return payload.theme;
 }
 
 export async function getMarketplaceOrderRequests(

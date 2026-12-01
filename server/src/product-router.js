@@ -360,6 +360,7 @@ export function toMarketplaceProductResponse(product) {
     quantityKg: Number(product.quantity_kg),
     pricePerKg: Number(product.price_per_kg),
     available: product.available,
+    createdAt: product.created_at,
   };
 }
 

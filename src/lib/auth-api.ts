@@ -7,6 +7,7 @@ export type AuthUser = {
   phone: string | null;
   role: string;
   permissions: string[];
+  profilePhoto?: { secureUrl: string; publicId: string } | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -47,6 +48,11 @@ function parseUser(value: unknown): AuthUser {
     typeof value.role !== 'string' ||
     typeof value.createdAt !== 'string' ||
     typeof value.updatedAt !== 'string' ||
+    (value.profilePhoto !== undefined &&
+      value.profilePhoto !== null &&
+      (!isRecord(value.profilePhoto) ||
+        typeof value.profilePhoto.secureUrl !== 'string' ||
+        typeof value.profilePhoto.publicId !== 'string')) ||
     (value.permissions !== undefined &&
       (!Array.isArray(value.permissions) ||
         value.permissions.some((permission) => typeof permission !== 'string')))
@@ -61,6 +67,15 @@ function parseUser(value: unknown): AuthUser {
     phone: value.phone,
     role: value.role,
     permissions: Array.isArray(value.permissions) ? value.permissions : [],
+    profilePhoto:
+      isRecord(value.profilePhoto) &&
+      typeof value.profilePhoto.secureUrl === 'string' &&
+      typeof value.profilePhoto.publicId === 'string'
+        ? {
+            secureUrl: value.profilePhoto.secureUrl,
+            publicId: value.profilePhoto.publicId,
+          }
+        : null,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
   };
@@ -148,4 +163,54 @@ export async function getCurrentUser(token: string): Promise<AuthUser> {
     throw new Error('The server returned an invalid user profile.');
   }
   return parseUser(payload.user);
+}
+
+export async function updateUserProfile(
+  token: string,
+  input: {
+    fullName: string;
+    contact?: { method: 'email' | 'phone'; value: string; currentPassword: string };
+  },
+): Promise<AuthUser> {
+  const contact = input.contact
+    ? input.contact.method === 'email'
+      ? { email: input.contact.value.trim().toLowerCase(), currentPassword: input.contact.currentPassword }
+      : { phone: formatSierraLeonePhone(input.contact.value), currentPassword: input.contact.currentPassword }
+    : {};
+  const payload = await request('/api/auth/profile', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ fullName: input.fullName.trim(), ...contact }),
+  });
+  if (!isRecord(payload) || !isRecord(payload.user)) {
+    throw new Error('The server returned an invalid profile update response.');
+  }
+  return parseUser(payload.user);
+}
+
+export async function updateProfilePhoto(
+  token: string,
+  photo: { secureUrl: string; publicId: string },
+): Promise<AuthUser> {
+  const payload = await request('/api/auth/profile/photo', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ photo }),
+  });
+  if (!isRecord(payload) || !isRecord(payload.user)) {
+    throw new Error('The server returned an invalid profile photo response.');
+  }
+  return parseUser(payload.user);
+}
+
+export async function changePassword(
+  token: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  await request('/api/auth/password', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
 }

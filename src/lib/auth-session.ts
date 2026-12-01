@@ -27,7 +27,12 @@ function isAuthSession(value: unknown): value is AuthSession {
     typeof user.fullName === 'string' &&
     (typeof user.email === 'string' || user.email === null) &&
     (typeof user.phone === 'string' || user.phone === null) &&
-    typeof user.role === 'string'
+    typeof user.role === 'string' &&
+    (user.profilePhoto === undefined ||
+      user.profilePhoto === null ||
+      (isRecord(user.profilePhoto) &&
+        typeof user.profilePhoto.secureUrl === 'string' &&
+        typeof user.profilePhoto.publicId === 'string'))
   );
 }
 

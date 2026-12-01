@@ -147,6 +147,7 @@ test('public Marketplace returns only approved available products without purcha
     quantityKg: 15.125,
     pricePerKg: 8.5,
     available: true,
+    createdAt: '2026-01-01T00:00:00.000Z',
   }]);
 
   const catalogueQuery = pool.queries.find(({ values }) => values[1] === true);

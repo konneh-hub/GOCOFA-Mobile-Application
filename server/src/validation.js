@@ -82,6 +82,55 @@ export function parseSignupInput(value) {
   };
 }
 
+export function parseUserProfileInput(value) {
+  const body = requireRecord(value);
+  const fullName = typeof body.fullName === 'string'
+    ? body.fullName.trim().replace(/\s+/g, ' ')
+    : '';
+  if (fullName.length === 0 || fullName.length > 120) {
+    throw new ValidationError('Full name must be between 1 and 120 characters.');
+  }
+
+  const hasEmail = Object.hasOwn(body, 'email');
+  const hasPhone = Object.hasOwn(body, 'phone');
+  if (hasEmail && hasPhone) {
+    throw new ValidationError('Update only the contact method used to register this account.');
+  }
+
+  const contact = hasEmail || hasPhone ? validateContact(body) : null;
+  const currentPassword =
+    typeof body.currentPassword === 'string' ? body.currentPassword : '';
+  if (contact && currentPassword.length === 0) {
+    throw new ValidationError('Enter your current password to change your contact details.');
+  }
+  if (currentPassword.length > 72) {
+    throw new ValidationError('Password cannot exceed 72 bytes.');
+  }
+
+  return { fullName, contact, currentPassword };
+}
+
+export function parsePasswordChangeInput(value) {
+  const body = requireRecord(value);
+  const currentPassword = validatePassword(body.currentPassword, false);
+  const newPassword = validatePassword(body.newPassword, true);
+  if (currentPassword === newPassword) {
+    throw new ValidationError('Choose a new password different from your current password.');
+  }
+  return { currentPassword, newPassword };
+}
+
+export function parseUserProfilePhotoInput(value, cloudName) {
+  const body = requireRecord(value);
+  return {
+    photo: parseCloudinaryImage(
+      body.photo,
+      cloudName,
+      'Upload a valid profile photo.',
+    ),
+  };
+}
+
 export function parseAdminCreateUserInput(value) {
   const body = requireRecord(value);
   const input = parseSignupInput(body);
@@ -210,6 +259,21 @@ export function parseMarketplaceOrderInput(value) {
   }
   const quantityKg = parsePurchaseDecimal(body.quantityKg, 'Order quantity in kilograms', 11, 3);
   return { productCode, quantityKg };
+}
+
+export function parseMarketplaceCartQuantityInput(value) {
+  const body = requireRecord(value);
+  return {
+    quantityKg: parsePurchaseDecimal(body.quantityKg, 'Cart quantity in kilograms', 11, 3),
+  };
+}
+
+export function parseMarketplaceThemeInput(value) {
+  const body = requireRecord(value);
+  if (body.theme !== 'dark' && body.theme !== 'light') {
+    throw new ValidationError('Theme must be dark or light.');
+  }
+  return { theme: body.theme };
 }
 
 export function parseMarketplaceOrderReviewInput(value) {
