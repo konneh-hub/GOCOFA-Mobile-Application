@@ -70,6 +70,12 @@ export async function createNotification(client, input) {
     );
   }
 
+  if (recipientUserId && recipients.rowCount === 0) {
+    const error = new Error('The selected notification recipient does not exist.');
+    error.code = 'RECIPIENT_NOT_FOUND';
+    throw error;
+  }
+
   if (recipients.rowCount > 0) {
     await client.query(
       `INSERT INTO notification_recipients (notification_id, user_id)
