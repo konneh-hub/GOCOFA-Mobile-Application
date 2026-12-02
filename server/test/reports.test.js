@@ -88,3 +88,43 @@ test('CSV export retains headers when the selected page has no rows', () => {
     '"farmerId","fullName"',
   );
 });
+
+
+test('agent performance date filters stay on the purchase join and retain inactive agents', async () => {
+  const calls = [];
+  const pool = {
+    async query(sql, values) {
+      calls.push({ sql, values });
+      return { rows: [], rowCount: 2 };
+    },
+  };
+
+  const report = await runReport(pool, 'agent-performance', parseReportOptions({
+    from: '2026-03-01',
+    to: '2026-03-31',
+  }));
+
+  assert.equal(report.pagination.total, 2);
+  assert.deepEqual(calls[0].values, ['2026-03-01', '2026-03-31']);
+  assert.match(calls[0].sql, /LEFT JOIN cocoa_purchases AS purchases ON purchases\.purchased_by = users\.id AND purchases\.created_at >= \$1::date AND purchases\.created_at < \$2::date/);
+  assert.doesNotMatch(calls[0].sql, /WHERE/);
+});
+
+test('field officer date filters are applied independently to farmer and farm activity joins', async () => {
+  const calls = [];
+  const pool = {
+    async query(sql, values) {
+      calls.push({ sql, values });
+      return { rows: [], rowCount: 1 };
+    },
+  };
+
+  await runReport(pool, 'field-officer-performance', parseReportOptions({
+    to: '2026-03-31',
+  }));
+
+  assert.deepEqual(calls[0].values, ['2026-03-31']);
+  assert.match(calls[0].sql, /LEFT JOIN farmers ON farmers\.registered_by = users\.id AND farmers\.created_at < \$1::date/);
+  assert.match(calls[0].sql, /LEFT JOIN farms ON farms\.registered_by = users\.id AND farms\.created_at < \$1::date/);
+  assert.doesNotMatch(calls[0].sql, /WHERE/);
+});
