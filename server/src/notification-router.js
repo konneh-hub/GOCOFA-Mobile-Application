@@ -190,7 +190,7 @@ router.post(
       });
     } catch (error) {
       await client.query('ROLLBACK');
-      if (error.code === '23503') {
+      if (error.code === '23503' || error.code === 'RECIPIENT_NOT_FOUND') {
         return response.status(404).json({ error: 'The selected recipient does not exist.' });
       }
       throw error;
