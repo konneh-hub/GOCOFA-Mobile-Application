@@ -175,6 +175,26 @@ function createMemoryPool() {
           if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
             return { rows: [] };
           }
+          if (sql.includes('INSERT INTO notifications')) {
+            return {
+              rows: [{ id: '00000000-0000-4000-8000-000000000099' }],
+              rowCount: 1,
+            };
+          }
+          if (sql.includes('SELECT id FROM users WHERE id = $1')) {
+            return {
+              rows: values[0] === userId || values[0] === otherUserId
+                ? [{ id: values[0] }]
+                : [],
+              rowCount: values[0] === userId || values[0] === otherUserId ? 1 : 0,
+            };
+          }
+          if (sql.includes('SELECT DISTINCT users.id')) {
+            return { rows: [{ id: agentId }], rowCount: 1 };
+          }
+          if (sql.includes('INSERT INTO notification_recipients')) {
+            return { rows: [], rowCount: values[1].length };
+          }
           if (sql.includes('SELECT roles.name AS role_name')) {
             const roleName = values[0] === userId || values[0] === agentId ? roleFor(values[0]) : null;
             return { rows: roleName ? [{ role_name: roleName }] : [] };
@@ -256,7 +276,13 @@ function createMemoryPool() {
             const order = orders.find((item) => item.order_number === values[0]);
             return {
               rows: order
-                ? [{ id: order.id, product_id: order.product_id, quantity_kg: order.quantity_kg, status: order.status }]
+                ? [{
+                    id: order.id,
+                    buyer_id: order.buyer_id,
+                    product_id: order.product_id,
+                    quantity_kg: order.quantity_kg,
+                    status: order.status,
+                  }]
                 : [],
               rowCount: order ? 1 : 0,
             };
