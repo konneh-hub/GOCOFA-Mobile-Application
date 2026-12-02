@@ -4,6 +4,7 @@ import { Router } from 'express';
 import { requireAdmin, requireAuth } from './middleware/auth.js';
 import { cacheResponse } from './cache.js';
 import { parseAdminCreateUserInput, ValidationError } from './validation.js';
+import { writeAuditLog } from './audit-log-service.js';
 
 const router = Router();
 const passwordCost = 12;
@@ -23,39 +24,62 @@ router.post('/users', async (request, response) => {
   }
 
   const passwordHash = await bcrypt.hash(input.password, passwordCost);
-  let result;
+  const client = await request.app.locals.pool.connect();
   try {
-    result = await request.app.locals.pool.query(
+    await client.query('BEGIN');
+    const result = await client.query(
       `INSERT INTO users (full_name, email, phone, password_hash, role_id)
        VALUES ($1, $2, $3, $4, (SELECT id FROM roles WHERE name = $5))
        RETURNING id, full_name, email, phone, created_at, updated_at`,
       [input.fullName, input.email, input.phone, passwordHash, input.role],
     );
+
+    if (!result.rows[0]) {
+      await client.query('ROLLBACK');
+      throw new Error('The requested role is unavailable.');
+    }
+
+    const user = result.rows[0];
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: 'user.created',
+      resource: 'user',
+      resourceId: user.id,
+      summary: 'An administrator created a user account.',
+      afterData: {
+        fullName: user.full_name,
+        email: user.email,
+        phone: user.phone,
+        role: input.role,
+      },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
+    await client.query('COMMIT');
+
+    return response.status(201).json({
+      user: {
+        id: user.id,
+        fullName: user.full_name,
+        email: user.email,
+        phone: user.phone,
+        role: input.role,
+        createdAt: user.created_at,
+        updatedAt: user.updated_at,
+      },
+    });
   } catch (error) {
+    await client.query('ROLLBACK');
     if (error.code === '23505') {
       return response.status(409).json({
         error: 'An account may already use those details.',
       });
     }
     throw error;
+  } finally {
+    client.release();
   }
-
-  if (!result.rows[0]) {
-    throw new Error('The requested role is unavailable.');
-  }
-
-  const user = result.rows[0];
-  return response.status(201).json({
-    user: {
-      id: user.id,
-      fullName: user.full_name,
-      email: user.email,
-      phone: user.phone,
-      role: input.role,
-      createdAt: user.created_at,
-      updatedAt: user.updated_at,
-    },
-  });
 });
 
 router.get('/analytics', async (request, response) => {
