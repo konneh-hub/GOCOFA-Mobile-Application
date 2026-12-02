@@ -314,6 +314,14 @@ router.put('/roles/:roleName/permissions', async (request, response) => {
        WHERE resource || ':' || action = ANY($1::text[])`,
       [permissionKeys],
     );
+    const previousPermissions = await client.query(
+      `SELECT permissions.resource || ':' || permissions.action AS key
+       FROM role_permissions
+       JOIN permissions ON permissions.id = role_permissions.permission_id
+       WHERE role_permissions.role_id = $1
+       ORDER BY key`,
+      [roleResult.rows[0].id],
+    );
     if (permissionResult.rowCount !== permissionKeys.length) {
       await client.query('ROLLBACK');
       return response.status(400).json({ error: 'One or more permissions are unknown.' });
@@ -330,6 +338,18 @@ router.put('/roles/:roleName/permissions', async (request, response) => {
       );
     }
 
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: 'role.permissions_changed',
+      resource: 'role',
+      resourceId: roleResult.rows[0].id,
+      summary: 'An administrator changed role permissions.',
+      beforeData: { permissions: previousPermissions.rows.map((row) => row.key) },
+      afterData: { permissions: permissionResult.rows.map((permission) => permission.key).sort() },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
     await client.query('COMMIT');
     return response.json({
       role: roleName,
