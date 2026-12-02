@@ -1,6 +1,5 @@
 import { ValidationError } from './validation.js';
 
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
 const reportDefinitions = {
@@ -240,16 +239,40 @@ export async function runReport(pool, reportType, options) {
   }
 
   let fromClause = definition.from;
-  if (definition.havingDate && (options.from || options.to)) {
-    const dateConditions = [];
-    if (options.from) dateConditions.push(`purchases.created_at >= $1::date`);
-    if (options.to) dateConditions.push(`purchases.created_at < $${values.length}::date + INTERVAL '1 day'`);
-    if (reportType === 'field-officer-performance') {
-      dateConditions.length = 0;
-      if (options.from) dateConditions.push(`(farmers.created_at >= $1::date OR farms.created_at >= $1::date)`);
-      if (options.to) dateConditions.push(`(farmers.created_at < $${values.length}::date + INTERVAL '1 day' OR farms.created_at < $${values.length}::date + INTERVAL '1 day')`);
+  if (definition.havingDate) {
+    if (reportType === 'agent-performance') {
+      const conditions = [];
+      if (options.from) conditions.push('purchases.created_at >= $1::date');
+      if (options.to) conditions.push(`purchases.created_at < ${values.length}::date + INTERVAL '1 day'`);
+      if (conditions.length) {
+        fromClause = fromClause.replace(
+          'LEFT JOIN cocoa_purchases AS purchases ON purchases.purchased_by = users.id',
+          `LEFT JOIN cocoa_purchases AS purchases ON purchases.purchased_by = users.id AND ${conditions.join(' AND ')}`,
+        );
+      }
+    } else if (reportType === 'field-officer-performance') {
+      const farmerConditions = [];
+      const farmConditions = [];
+      if (options.from) {
+        farmerConditions.push('farmers.created_at >= $1::date');
+        farmConditions.push('farms.created_at >= $1::date');
+      }
+      if (options.to) {
+        farmerConditions.push(`farmers.created_at < ${values.length}::date + INTERVAL '1 day'`);
+        farmConditions.push(`farms.created_at < ${values.length}::date + INTERVAL '1 day'`);
+      }
+      if (farmerConditions.length) {
+        fromClause = fromClause
+          .replace(
+            'LEFT JOIN farmers ON farmers.registered_by = users.id',
+            `LEFT JOIN farmers ON farmers.registered_by = users.id AND ${farmerConditions.join(' AND ')}`,
+          )
+          .replace(
+            'LEFT JOIN farms ON farms.registered_by = users.id',
+            `LEFT JOIN farms ON farms.registered_by = users.id AND ${farmConditions.join(' AND ')}`,
+          );
+      }
     }
-    fromClause += ` WHERE ${dateConditions.join(' AND ')}`;
   } else if (filters.length) {
     fromClause += ` WHERE ${filters.join(' AND ')}`;
   }
