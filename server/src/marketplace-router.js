@@ -1,5 +1,7 @@
 import { Router } from 'express';
 
+import { createNotification } from './notification-service.js';
+
 import { queryProducts, toMarketplaceProductResponse } from './product-router.js';
 import { requireAuth, requirePermission, requireRole } from './middleware/auth.js';
 import {
@@ -402,6 +404,20 @@ router.post(
         'DELETE FROM marketplace_cart_items WHERE user_id = $1',
         [request.auth.userId],
       );
+
+      const orderNumbers = orders.map((order) => order.order_number);
+      await createNotification(client, {
+        type: 'marketplace.order_received',
+        title: 'New Marketplace order request',
+        message: `${orders.length} new order request(s) require review.`,
+        data: { orderNumbers },
+        createdBy: request.auth.userId,
+        permission: {
+          resource: orderManagementResource,
+          action: 'read',
+        },
+      });
+
       await client.query('COMMIT');
       return response.status(201).json({
         orders: orders.map((order) => ({
@@ -483,7 +499,7 @@ router.put(
     try {
       await client.query('BEGIN');
       const orderResult = await client.query(
-        `SELECT id, product_id, quantity_kg, status
+        `SELECT id, buyer_id, product_id, quantity_kg, status
          FROM marketplace_order_requests
          WHERE order_number = $1
          FOR UPDATE`,
@@ -546,6 +562,22 @@ router.put(
         [order.id, input.status, request.auth.userId, input.rejectionReason],
       );
       const reviewedOrder = await getOrder(client, orderNumber);
+      await createNotification(client, {
+        type: `marketplace.order_${input.status}`,
+        title: input.status === 'confirmed'
+          ? 'Your Marketplace order was confirmed'
+          : 'Your Marketplace order was rejected',
+        message: input.status === 'confirmed'
+          ? `Your order ${orderNumber} has been confirmed.`
+          : `Your order ${orderNumber} was rejected. ${input.rejectionReason ?? ''}`.trim(),
+        data: {
+          orderNumber,
+          status: input.status,
+          rejectionReason: input.rejectionReason,
+        },
+        createdBy: request.auth.userId,
+        recipientUserId: order.buyer_id,
+      });
       await client.query('COMMIT');
 
       return response.json({ order: toOrderResponse(reviewedOrder) });
@@ -630,6 +662,18 @@ router.post('/orders', requireAuth, async (request, response) => {
         product.price_per_kg,
       ],
     );
+    const createdOrder = orderResult.rows[0];
+    await createNotification(client, {
+      type: 'marketplace.order_received',
+      title: 'New Marketplace order request',
+      message: `Order ${createdOrder.order_number} requires review.`,
+      data: { orderNumber: createdOrder.order_number },
+      createdBy: request.auth.userId,
+      permission: {
+        resource: orderManagementResource,
+        action: 'read',
+      },
+    });
     await client.query('COMMIT');
 
     const order = orderResult.rows[0];
