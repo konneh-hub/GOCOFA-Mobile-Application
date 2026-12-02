@@ -78,7 +78,7 @@ test('CSV export escapes quotes and protects spreadsheet formula cells', () => {
 
   assert.equal(
     csv,
-    '"name","notes","amount"\r\n"Farmer ""One""","'=HYPERLINK(""https://example.com"")","120"',
+    `"name","notes","amount"\r\n"Farmer ""One""","'=HYPERLINK(""https://example.com"")","120"`,
   );
 });
 
