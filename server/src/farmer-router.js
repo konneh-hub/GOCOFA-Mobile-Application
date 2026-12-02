@@ -185,7 +185,10 @@ router.post('/', requirePermission(moduleResource, 'create'), async (request, re
     throw error;
   }
 
-  const result = await request.app.locals.pool.query(
+  const client = await request.app.locals.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
     `WITH selected AS (
        SELECT provinces.id AS province_id, chiefdoms.id AS chiefdom_id
        FROM provinces
@@ -223,13 +226,39 @@ router.post('/', requirePermission(moduleResource, 'create'), async (request, re
     ],
   );
 
-  if (result.rowCount === 0) {
-    return response.status(400).json({
-      error: 'The selected chiefdom does not belong to the selected province.',
+    if (result.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return response.status(400).json({
+        error: 'The selected chiefdom does not belong to the selected province.',
+      });
+    }
+    const farmer = result.rows[0];
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: 'farmer.created',
+      resource: 'farmer',
+      resourceId: farmer.id,
+      summary: 'A farmer registration was created.',
+      afterData: {
+        fullName: input.fullName,
+        phoneNumber: input.phoneNumber,
+        provinceId: input.provinceId,
+        chiefdomId: input.chiefdomId,
+        district: input.district,
+        community: input.community,
+      },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
     });
+    await client.query('COMMIT');
+    return response.status(201).json({ farmer: toFarmerResponse(farmer) });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
-
-  return response.status(201).json({ farmer: toFarmerResponse(result.rows[0]) });
 });
 
 router.put('/:farmerId', requirePermission(moduleResource, 'update'), async (request, response) => {
@@ -247,7 +276,18 @@ router.put('/:farmerId', requirePermission(moduleResource, 'update'), async (req
     throw error;
   }
 
-  const result = await request.app.locals.pool.query(
+  const client = await request.app.locals.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const previous = await client.query(
+      'SELECT id, full_name, phone_number, verification_status FROM farmers WHERE id = $1 FOR UPDATE',
+      [request.params.farmerId],
+    );
+    if (previous.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return response.status(404).json({ error: 'Farmer not found.' });
+    }
+    const result = await client.query(
     `WITH selected AS (
        SELECT provinces.id AS province_id, chiefdoms.id AS chiefdom_id
        FROM provinces
@@ -296,19 +336,44 @@ router.put('/:farmerId', requirePermission(moduleResource, 'update'), async (req
       input.cooperativeName,
     ],
   );
-  if (result.rowCount === 0) {
-    const existingFarmer = await request.app.locals.pool.query(
-      'SELECT id FROM farmers WHERE id = $1',
-      [request.params.farmerId],
-    );
-    if (existingFarmer.rowCount === 0) {
-      return response.status(404).json({ error: 'Farmer not found.' });
+    if (result.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return response.status(400).json({
+        error: 'The selected chiefdom does not belong to the selected province.',
+      });
     }
-    return response.status(400).json({
-      error: 'The selected chiefdom does not belong to the selected province.',
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: 'farmer.updated',
+      resource: 'farmer',
+      resourceId: request.params.farmerId,
+      summary: 'A farmer registration was updated and returned to pending review.',
+      beforeData: {
+        fullName: previous.rows[0].full_name,
+        phoneNumber: previous.rows[0].phone_number,
+        verificationStatus: previous.rows[0].verification_status,
+      },
+      afterData: {
+        fullName: input.fullName,
+        phoneNumber: input.phoneNumber,
+        provinceId: input.provinceId,
+        chiefdomId: input.chiefdomId,
+        district: input.district,
+        community: input.community,
+        verificationStatus: 'pending',
+      },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
     });
+    await client.query('COMMIT');
+    return response.json({ farmer: toFarmerResponse(result.rows[0]) });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
-  return response.json({ farmer: toFarmerResponse(result.rows[0]) });
 });
 
 router.delete('/:farmerId', requirePermission(moduleResource, 'delete'), async (request, response) => {
