@@ -106,27 +106,50 @@ router.put('/:farmId/review', requireAdmin, async (request, response) => {
     throw error;
   }
 
-  const result = await request.app.locals.pool.query(
-    `UPDATE farms
-     SET verification_status = $2,
-         rejection_reason = $3,
-         reviewed_by = $4,
-         reviewed_at = NOW(),
-         updated_at = NOW()
-     WHERE id = $1
-     RETURNING id`,
-    [request.params.farmId, input.status, input.rejectionReason, request.auth.userId],
-  );
-  if (result.rowCount === 0) {
-    return response.status(404).json({ error: 'Farm not found.' });
-  }
+  const client = await request.app.locals.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existing = await client.query(
+      'SELECT id, verification_status FROM farms WHERE id = $1 FOR UPDATE',
+      [request.params.farmId],
+    );
+    if (existing.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return response.status(404).json({ error: 'Farm not found.' });
+    }
 
-  const farms = await queryFarmRows(
-    request.app.locals.pool,
-    request.auth.userId,
-    request.params.farmId,
-  );
-  return response.json({ farm: toFarmResponse(farms.rows[0]) });
+    await client.query(
+      `UPDATE farms
+       SET verification_status = $2,
+           rejection_reason = $3,
+           reviewed_by = $4,
+           reviewed_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [request.params.farmId, input.status, input.rejectionReason, request.auth.userId],
+    );
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: `farm.${input.status}`,
+      resource: 'farm',
+      resourceId: request.params.farmId,
+      summary: input.status === 'verified' ? 'A farm was verified.' : 'A farm was rejected.',
+      beforeData: { verificationStatus: existing.rows[0].verification_status },
+      afterData: { verificationStatus: input.status, rejectionReason: input.rejectionReason },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
+
+    const farms = await queryFarmRows(client, request.auth.userId, request.params.farmId);
+    await client.query('COMMIT');
+    return response.json({ farm: toFarmResponse(farms.rows[0]) });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 });
 
 router.put('/:farmId', requirePermission(moduleResource, 'update'), async (request, response) => {
@@ -232,14 +255,41 @@ router.delete('/:farmId', requirePermission(moduleResource, 'delete'), async (re
     return response.status(400).json({ error: 'farmId must be a valid UUID.' });
   }
 
-  const result = await request.app.locals.pool.query(
-    'DELETE FROM farms WHERE id = $1 RETURNING id',
-    [request.params.farmId],
-  );
-  if (result.rowCount === 0) {
-    return response.status(404).json({ error: 'Farm not found.' });
+  const client = await request.app.locals.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existing = await client.query(
+      'SELECT id, verification_status, farmer_id FROM farms WHERE id = $1 FOR UPDATE',
+      [request.params.farmId],
+    );
+    if (existing.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return response.status(404).json({ error: 'Farm not found.' });
+    }
+
+    await client.query('DELETE FROM farms WHERE id = $1', [request.params.farmId]);
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: 'farm.deleted',
+      resource: 'farm',
+      resourceId: request.params.farmId,
+      summary: 'A farm record was deleted.',
+      beforeData: {
+        farmerId: existing.rows[0].farmer_id,
+        verificationStatus: existing.rows[0].verification_status,
+      },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
+    await client.query('COMMIT');
+    return response.json({ deletedFarmId: request.params.farmId });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
-  return response.json({ deletedFarmId: result.rows[0].id });
 });
 
 async function insertFarmPhotos(client, farmId, photos) {
