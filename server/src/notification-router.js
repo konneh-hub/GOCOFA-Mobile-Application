@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import { requireAuth, requirePermission } from './middleware/auth.js';
 import { createNotification } from './notification-service.js';
+import { writeAuditLog } from './audit-log-service.js';
 
 const router = Router();
 const notificationResource = 'module_notifications_audit_logs';
@@ -182,6 +183,25 @@ router.post(
       const created = await createNotification(client, {
         ...parsed.value,
         createdBy: request.auth.userId,
+      });
+      await writeAuditLog(client, {
+        actorId: request.auth.userId,
+        action: 'notification.created',
+        resource: 'notification',
+        resourceId: created.id,
+        summary: 'A staff member created a notification.',
+        afterData: {
+          type: parsed.value.type,
+          title: parsed.value.title,
+          recipientCount: created.recipientCount,
+        },
+        metadata: {
+          recipientUserId: parsed.value.recipientUserId,
+          recipientRole: parsed.value.recipientRole,
+        },
+        ipAddress: request.ip,
+        userAgent: request.get('user-agent'),
+        requestId: request.id ?? null,
       });
       await client.query('COMMIT');
       return response.status(201).json({
