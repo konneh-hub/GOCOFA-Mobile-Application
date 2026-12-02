@@ -236,7 +236,7 @@ export async function runReport(pool, reportType, options) {
   }
   if (options.to) {
     values.push(options.to);
-    filters.push(`${definition.dateColumn} < $${values.length + 1}::date + INTERVAL '1 day'`);
+    filters.push(`${definition.dateColumn} < ${values.length}::date + INTERVAL '1 day'`);
   }
 
   let fromClause = definition.from;
@@ -275,13 +275,14 @@ export async function runReport(pool, reportType, options) {
       total,
       totalPages: Math.ceil(total / options.pageSize),
     },
+    columns: definition.columns.map(([alias]) => alias),
     rows: result.rows,
   };
 }
 
 export function toCsv(report) {
   const rows = report.rows;
-  const headers = rows.length ? Object.keys(rows[0]) : [];
+  const headers = report.columns ?? (rows.length ? Object.keys(rows[0]) : []);
   if (headers.length === 0) return '';
   const escapeCell = (value) => {
     let text = value == null ? '' : value instanceof Date ? value.toISOString() : String(value);
