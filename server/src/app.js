@@ -19,6 +19,7 @@ import {
 } from './staff-management-router.js';
 import customerManagementRouter from './customer-management-router.js';
 import notificationRouter from './notification-router.js';
+import auditLogRouter from './audit-log-router.js';
 import { cacheResponse, invalidateCacheOnWrite } from './cache.js';
 
 export function createApp(pool, redis = null) {
@@ -66,6 +67,7 @@ export function createApp(pool, redis = null) {
   app.use('/api/field-officers', fieldOfficerManagementRouter);
   app.use('/api/customers', customerManagementRouter);
   app.use('/api/notifications', notificationRouter);
+  app.use('/api/audit-logs', auditLogRouter);
   app.use('/api/analytics/modules', moduleAnalyticsRouter);
   app.use('/api/analytics/mopdules', moduleAnalyticsRouter);
   app.use((request, response) => {
