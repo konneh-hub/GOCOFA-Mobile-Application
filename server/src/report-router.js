@@ -11,21 +11,8 @@ import {
 
 const router = Router();
 
-router.get('/:reportType', requireAuth, async (request, response, next) => {
-  const definition = getReportDefinition(request.params.reportType);
-  if (!definition) {
-    return response.status(404).json({ error: 'Report type not found.' });
-  }
-
+router.get('/:reportType', requireAuth, authorizeReport, async (request, response) => {
   try {
-    await new Promise((resolve, reject) => {
-      requirePermission(definition.resource, 'read')(request, response, (error) => {
-        if (error) reject(error);
-        else resolve();
-      });
-    });
-    if (response.headersSent) return undefined;
-
     const options = parseReportOptions(request.query);
     const report = await runReport(
       request.app.locals.pool,
@@ -37,7 +24,10 @@ router.get('/:reportType', requireAuth, async (request, response, next) => {
       response
         .status(200)
         .type('text/csv')
-        .set('Content-Disposition', `attachment; filename="gocofa-${request.params.reportType}-report.csv"`);
+        .set(
+          'Content-Disposition',
+          `attachment; filename="gocofa-${request.params.reportType}-report.csv"`,
+        );
       return response.send(toCsv(report));
     }
 
@@ -52,8 +42,16 @@ router.get('/:reportType', requireAuth, async (request, response, next) => {
     if (error instanceof ValidationError) {
       return response.status(400).json({ error: error.message });
     }
-    return next(error);
+    throw error;
   }
 });
+
+async function authorizeReport(request, response, next) {
+  const definition = getReportDefinition(request.params.reportType);
+  if (!definition) {
+    return response.status(404).json({ error: 'Report type not found.' });
+  }
+  return requirePermission(definition.resource, 'read')(request, response, next);
+}
 
 export default router;
