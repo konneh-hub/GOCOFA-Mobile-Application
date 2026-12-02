@@ -64,6 +64,22 @@ function parseStaffInput(body, includeSpecialization) {
   };
 }
 
+function toStaffProfile(row, includeSpecialization) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    employeeCode: row.employee_code,
+    provinceId: row.province_id,
+    chiefdomId: row.chiefdom_id,
+    assignedArea: row.assigned_area,
+    ...(includeSpecialization ? { specialization: row.specialization } : {}),
+    status: row.status,
+    notes: row.notes,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 function createStaffRouter({
   table,
   resource,
@@ -176,7 +192,9 @@ function createStaffRouter({
             error: `Select an existing account with the ${role} role.`,
           });
         }
-        return response.status(201).json({ profile: result.rows[0] });
+        return response.status(201).json({
+          profile: toStaffProfile(result.rows[0], includeSpecialization),
+        });
       } catch (error) {
         if (error.code === '23505') {
           return response.status(409).json({
@@ -233,7 +251,9 @@ function createStaffRouter({
         if (result.rowCount === 0) {
           return response.status(404).json({ error: 'Staff profile not found.' });
         }
-        return response.json({ profile: result.rows[0] });
+        return response.json({
+          profile: toStaffProfile(result.rows[0], includeSpecialization),
+        });
       } catch (error) {
         if (error.code === '23505') {
           return response.status(409).json({ error: 'employeeCode is already assigned.' });
