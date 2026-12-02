@@ -54,6 +54,7 @@ import { ModuleAnalyticsPanel } from '@/components/admin/module-analytics-panel'
 import { ProductManagementScreen } from '@/components/admin/product-management-screen';
 import { OrderManagementScreen } from '@/components/admin/order-management-screen';
 import { MarketplaceScreen } from '@/components/marketplace/marketplace-screen';
+import { ReportAnalyticsPanel } from '@/components/admin/report-analytics-panel';
 
 type AdminView = 'dashboard' | AdminDirectoryRole | 'module';
 
@@ -688,6 +689,10 @@ export function AdminScreen({
               {!error && view === 'module' && moduleId === 'market-place' && (
                 <MarketplaceScreen />
               )}
+              {!error && view === 'module' && moduleId === 'report-analytics' && sessionToken && (
+                <ReportAnalyticsPanel token={sessionToken} />
+              )}
+
 
               {!error &&
                 view === 'module' &&

@@ -4,6 +4,25 @@ import { cacheResponse } from './cache.js';
 import { requireAuth, requirePermission } from './middleware/auth.js';
 
 const router = Router();
+export const reportRouter = Router();
+
+reportRouter.get(
+  '/',
+  requireAuth,
+  requirePermission('module_report_analytics', 'read'),
+  async (request, response) => {
+    if (request.query.format !== undefined && request.query.format !== 'json' && request.query.format !== 'csv') {
+      return response.status(400).json({ error: 'format must be json or csv.' });
+    }
+    const report = await loadOperationalReport(request.app.locals.pool);
+    if (request.query.format === 'csv') {
+      response.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      response.setHeader('Content-Disposition', 'attachment; filename="gocofa-operational-report.csv"');
+      return response.send(toReportCsv(report));
+    }
+    return response.json(report);
+  },
+);
 
 const definitions = [
   {
@@ -301,6 +320,150 @@ function stat(label, value, unit = '') {
 
 function chart(title, items) {
   return { title, items };
+}
+
+async function loadOperationalReport(pool) {
+  const [
+    farmers,
+    farms,
+    purchases,
+    inventory,
+    products,
+    customers,
+    orders,
+    monthlyPurchases,
+  ] = await Promise.all([
+    pool.query(
+      `SELECT COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE verification_status = 'verified')::int AS verified,
+              COUNT(*) FILTER (WHERE verification_status = 'pending')::int AS pending,
+              COUNT(*) FILTER (WHERE verification_status = 'rejected')::int AS rejected
+       FROM farmers`,
+    ),
+    pool.query(
+      `SELECT COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE verification_status = 'verified')::int AS verified,
+              COALESCE(SUM(area_hectares), 0) AS area_hectares
+       FROM farms`,
+    ),
+    pool.query(
+      `SELECT COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE verification_status = 'verified')::int AS verified,
+              COUNT(*) FILTER (WHERE verification_status = 'pending')::int AS pending,
+              COALESCE(SUM(quantity_kg), 0) AS quantity_kg
+       FROM cocoa_purchases`,
+    ),
+    pool.query(
+      `SELECT COUNT(*)::int AS receipts,
+              COALESCE(SUM(purchases.quantity_kg), 0) AS quantity_kg
+       FROM inventory_receipts AS receipts
+       JOIN cocoa_purchases AS purchases ON purchases.id = receipts.purchase_id`,
+    ),
+    pool.query(
+      `SELECT COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE verification_status = 'verified')::int AS verified,
+              COUNT(*) FILTER (
+                WHERE verification_status = 'verified' AND available = TRUE
+              )::int AS listed,
+              COALESCE(SUM(quantity_kg - fulfilled_quantity_kg) FILTER (
+                WHERE verification_status = 'verified' AND available = TRUE
+              ), 0) AS remaining_quantity_kg
+       FROM products`,
+    ),
+    pool.query(
+      `SELECT COUNT(*)::int AS total
+       FROM users
+       JOIN roles ON roles.id = users.role_id
+       WHERE roles.name = 'user'`,
+    ),
+    pool.query(
+      `SELECT COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
+              COUNT(*) FILTER (WHERE status = 'confirmed')::int AS confirmed,
+              COUNT(*) FILTER (WHERE status = 'fulfilled')::int AS fulfilled,
+              COUNT(*) FILTER (WHERE status = 'rejected')::int AS rejected,
+              COUNT(*) FILTER (WHERE status = 'cancelled')::int AS cancelled
+       FROM marketplace_order_requests`,
+    ),
+    pool.query(
+      `SELECT to_char(months.month, 'YYYY-MM') AS label,
+              COALESCE(purchases.quantity_kg, 0) AS value
+       FROM (
+         SELECT generate_series(
+           date_trunc('month', CURRENT_DATE) - INTERVAL '5 months',
+           date_trunc('month', CURRENT_DATE),
+           INTERVAL '1 month'
+         ) AS month
+       ) AS months
+       LEFT JOIN LATERAL (
+         SELECT SUM(quantity_kg) AS quantity_kg
+         FROM cocoa_purchases
+         WHERE created_at >= months.month
+           AND created_at < months.month + INTERVAL '1 month'
+       ) AS purchases ON TRUE
+       ORDER BY months.month`,
+    ),
+  ]);
+
+  const farmer = farmers.rows[0];
+  const farm = farms.rows[0];
+  const purchase = purchases.rows[0];
+  const stock = inventory.rows[0];
+  const product = products.rows[0];
+  const customer = customers.rows[0];
+  const order = orders.rows[0];
+
+  return {
+    generatedAt: new Date().toISOString(),
+    stats: [
+      stat('Registered farmers', Number(farmer.total)),
+      stat('Mapped farms', Number(farm.total)),
+      stat('Mapped area', Number(farm.area_hectares), 'ha'),
+      stat('Cocoa purchases', Number(purchase.quantity_kg), 'kg'),
+      stat('Inventory receipts', Number(stock.receipts)),
+      stat('Verified products', Number(product.verified)),
+      stat('Marketplace stock', Number(product.remaining_quantity_kg), 'kg'),
+      stat('Registered customers', Number(customer.total)),
+      stat('Marketplace orders', Number(order.total)),
+    ],
+    charts: [
+      chart('Farmer verification', [
+        item('Verified', Number(farmer.verified)),
+        item('Pending', Number(farmer.pending)),
+        item('Rejected', Number(farmer.rejected)),
+      ]),
+      chart('Purchase status', [
+        item('Verified', Number(purchase.verified)),
+        item('Pending', Number(purchase.pending)),
+      ]),
+      chart('Marketplace order status', [
+        item('Pending', Number(order.pending)),
+        item('Confirmed', Number(order.confirmed)),
+        item('Fulfilled', Number(order.fulfilled)),
+        item('Rejected', Number(order.rejected)),
+        item('Cancelled', Number(order.cancelled)),
+      ]),
+      chart('Cocoa purchased · last 6 months', series(monthlyPurchases.rows)),
+    ],
+  };
+}
+
+function toReportCsv(report) {
+  const rows = [['section', 'label', 'value', 'unit']];
+  for (const statItem of report.stats) {
+    rows.push(['stat', statItem.label, String(statItem.value), statItem.unit]);
+  }
+  for (const chartItem of report.charts) {
+    for (const chartValue of chartItem.items) {
+      rows.push(['chart', `${chartItem.title} - ${chartValue.label}`, String(chartValue.value), '']);
+    }
+  }
+  return `${rows.map((row) => row.map(csvValue).join(',')).join('\n')}\n`;
+}
+
+function csvValue(value) {
+  const text = String(value);
+  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
 export default router;
