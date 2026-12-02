@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import { cacheResponse } from './cache.js';
 import { config } from './config.js';
+import { writeAuditLog } from './audit-log-service.js';
 import { requireAdmin, requireAuth, requirePermission } from './middleware/auth.js';
 import {
   isValidUuid,
@@ -77,6 +78,23 @@ router.post('/', requirePermission(moduleResource, 'create'), async (request, re
       ],
     );
     await insertPurchasePhotos(client, inserted.rows[0].id, input.photos);
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: 'cocoa_purchase.created',
+      resource: 'cocoa_purchase',
+      resourceId: inserted.rows[0].id,
+      summary: 'A cocoa purchase was recorded.',
+      afterData: {
+        farmerId: input.farmerId,
+        farmId: input.farmId,
+        quantityKg: input.quantityKg,
+        costPerKg: input.costPerKg,
+        paymentMethod: input.paymentMethod,
+      },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
     const purchases = await queryPurchaseRows(
       client,
       request.auth.userId,
@@ -144,6 +162,20 @@ router.put('/:purchaseId/review', requireAdmin, async (request, response) => {
         [request.params.purchaseId, request.auth.userId],
       );
     }
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: `cocoa_purchase.${input.status}`,
+      resource: 'cocoa_purchase',
+      resourceId: request.params.purchaseId,
+      summary: input.status === 'verified'
+        ? 'A cocoa purchase was verified and added to inventory.'
+        : 'A cocoa purchase was rejected.',
+      beforeData: { verificationStatus: existing.rows[0].verification_status },
+      afterData: { verificationStatus: input.status, rejectionReason: input.rejectionReason },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
 
     const purchases = await queryPurchaseRows(
       client,
@@ -247,6 +279,24 @@ router.put('/:purchaseId', requirePermission(moduleResource, 'update'), async (r
       request.params.purchaseId,
     ]);
     await insertPurchasePhotos(client, request.params.purchaseId, input.photos);
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: 'cocoa_purchase.updated',
+      resource: 'cocoa_purchase',
+      resourceId: request.params.purchaseId,
+      summary: 'A pending cocoa purchase was updated.',
+      beforeData: { verificationStatus: existing.rows[0].verification_status },
+      afterData: {
+        farmerId: input.farmerId,
+        farmId: input.farmId,
+        quantityKg: input.quantityKg,
+        costPerKg: input.costPerKg,
+        verificationStatus: 'pending',
+      },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
     const purchases = await queryPurchaseRows(
       client,
       request.auth.userId,
@@ -283,6 +333,17 @@ router.delete('/:purchaseId', requirePermission(moduleResource, 'delete'), async
       return response.status(409).json({ error: 'Verified purchases cannot be deleted.' });
     }
     await client.query('DELETE FROM cocoa_purchases WHERE id = $1', [request.params.purchaseId]);
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: 'cocoa_purchase.deleted',
+      resource: 'cocoa_purchase',
+      resourceId: request.params.purchaseId,
+      summary: 'A pending cocoa purchase was deleted.',
+      beforeData: { verificationStatus: existing.rows[0].verification_status },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
     await client.query('COMMIT');
     return response.json({ deletedPurchaseId: request.params.purchaseId });
   } catch (error) {
