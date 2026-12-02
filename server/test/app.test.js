@@ -30,6 +30,7 @@ test('canonical and legacy module analytics routes remain permission protected',
   for (const path of [
     '/api/analytics/modules/inventory-management',
     '/api/analytics/mopdules/inventory-management',
+    '/api/reports/farmers',
   ]) {
     const response = await fetch(`http://127.0.0.1:${address.port}${path}`);
     assert.equal(response.status, 401);

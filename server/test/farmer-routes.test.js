@@ -38,6 +38,15 @@ function createMemoryPool() {
   const farmers = [];
   return {
     async query(sql, values = []) {
+      if (sql.includes('INSERT INTO audit_logs')) {
+        return { rowCount: 1, rows: [{ id: 'audit-entry', created_at: '2026-12-02T00:00:00.000Z' }] };
+      }
+      if (sql.includes('FROM farmers WHERE id = $1 FOR UPDATE')) {
+        const farmer = farmers.find((item) => item.id === values[0]);
+        return farmer
+          ? { rowCount: 1, rows: [{ ...farmer }] }
+          : { rowCount: 0, rows: [] };
+      }
       if (sql.includes('permissions.resource = $2')) {
         const requestedActions = Array.isArray(values[2]) ? values[2] : [values[2]];
         const allowed =
@@ -174,6 +183,17 @@ function createMemoryPool() {
         };
       }
       throw new Error('Unexpected query in farmer test database.');
+    },
+    async connect() {
+      return {
+        query: async (sql, values = []) => {
+          if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) {
+            return { rowCount: 0, rows: [] };
+          }
+          return this.query(sql, values);
+        },
+        release() {},
+      };
     },
   };
 }

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
 import { config } from './config.js';
+import { writeAuditLog } from './audit-log-service.js';
 import { cacheResponse } from './cache.js';
 import { requireAdmin, requireAuth, requirePermission } from './middleware/auth.js';
 import {
@@ -181,6 +182,23 @@ router.post('/', requirePermission(productResource, 'create'), async (request, r
         request.auth.userId,
       ],
     );
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: 'product.created',
+      resource: 'product',
+      resourceId: inserted.rows[0].id,
+      summary: 'A product listing was created.',
+      afterData: {
+        name: input.name,
+        sourceReceiptId: input.sourceReceiptId,
+        quantityKg: input.quantityKg,
+        pricePerKg: input.pricePerKg,
+        available: input.available,
+      },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
     const products = await queryProducts(client, inserted.rows[0].id);
     await client.query('COMMIT');
     return response.status(201).json({ product: toProductResponse(products[0]) });
@@ -204,37 +222,58 @@ router.put(
       return response.status(400).json({ error: 'available must be true or false.' });
     }
 
-    const result = await request.app.locals.pool.query(
-      `UPDATE products
-       SET available = $2
-       WHERE id = $1
-         AND verification_status = 'verified'
-         AND ($2 IS FALSE OR fulfilled_quantity_kg < quantity_kg)
-       RETURNING id`,
-      [productId, request.body.available],
-    );
-    if (result.rowCount === 0) {
-      const existing = await request.app.locals.pool.query(
-        `SELECT verification_status, quantity_kg, fulfilled_quantity_kg
+    const client = await request.app.locals.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const existing = await client.query(
+        `SELECT id, available, verification_status, quantity_kg, fulfilled_quantity_kg
          FROM products
-         WHERE id = $1`,
+         WHERE id = $1
+         FOR UPDATE`,
         [productId],
       );
+      if (existing.rowCount === 0 || existing.rows[0].verification_status !== 'verified') {
+        await client.query('ROLLBACK');
+        return response.status(404).json({ error: 'Approved product not found.' });
+      }
       if (
         request.body.available &&
-        existing.rows[0]?.verification_status === 'verified' &&
         Number(existing.rows[0].fulfilled_quantity_kg) >= Number(existing.rows[0].quantity_kg)
       ) {
+        await client.query('ROLLBACK');
         return response.status(409).json({
           error: 'This product has no remaining stock and cannot be made available.',
         });
       }
-      return response.status(404).json({
-        error: 'Approved product not found.',
+
+      await client.query(
+        'UPDATE products SET available = $2 WHERE id = $1',
+        [productId, request.body.available],
+      );
+      await writeAuditLog(client, {
+        actorId: request.auth.userId,
+        action: 'product.availability_changed',
+        resource: 'product',
+        resourceId: productId,
+        summary: request.body.available
+          ? 'A product listing was made available.'
+          : 'A product listing was made unavailable.',
+        beforeData: { available: existing.rows[0].available },
+        afterData: { available: request.body.available },
+        ipAddress: request.ip,
+        userAgent: request.get('user-agent'),
+        requestId: request.id ?? null,
       });
+
+      const products = await queryProducts(client, productId);
+      await client.query('COMMIT');
+      return response.json({ product: toProductResponse(products[0]) });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
-    const products = await queryProducts(request.app.locals.pool, productId);
-    return response.json({ product: toProductResponse(products[0]) });
   },
 );
 
@@ -254,28 +293,53 @@ router.put('/:productId/review', requireAdmin, async (request, response) => {
     throw error;
   }
 
-  const result = await request.app.locals.pool.query(
-    `UPDATE products
-     SET verification_status = $2,
-         rejection_reason = $3,
-         reviewed_by = $4,
-         reviewed_at = NOW()
-     WHERE id = $1 AND verification_status = 'pending'
-     RETURNING id`,
-    [productId, input.status, input.rejectionReason, request.auth.userId],
-  );
-  if (result.rowCount === 0) {
-    const existing = await request.app.locals.pool.query(
-      'SELECT id FROM products WHERE id = $1',
+  const client = await request.app.locals.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existing = await client.query(
+      'SELECT id, verification_status FROM products WHERE id = $1 FOR UPDATE',
       [productId],
     );
-    return existing.rowCount === 0
-      ? response.status(404).json({ error: 'Product not found.' })
-      : response.status(409).json({ error: 'This product has already been reviewed.' });
-  }
+    if (existing.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return response.status(404).json({ error: 'Product not found.' });
+    }
+    if (existing.rows[0].verification_status !== 'pending') {
+      await client.query('ROLLBACK');
+      return response.status(409).json({ error: 'This product has already been reviewed.' });
+    }
 
-  const products = await queryProducts(request.app.locals.pool, productId);
-  return response.json({ product: toProductResponse(products[0]) });
+    await client.query(
+      `UPDATE products
+       SET verification_status = $2,
+           rejection_reason = $3,
+           reviewed_by = $4,
+           reviewed_at = NOW()
+       WHERE id = $1`,
+      [productId, input.status, input.rejectionReason, request.auth.userId],
+    );
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: `product.${input.status}`,
+      resource: 'product',
+      resourceId: productId,
+      summary: input.status === 'verified' ? 'A product listing was verified.' : 'A product listing was rejected.',
+      beforeData: { verificationStatus: existing.rows[0].verification_status },
+      afterData: { verificationStatus: input.status, rejectionReason: input.rejectionReason },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
+
+    const products = await queryProducts(client, productId);
+    await client.query('COMMIT');
+    return response.json({ product: toProductResponse(products[0]) });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 });
 
 export async function queryProducts(pool, productId = null, publicOnly = false) {
