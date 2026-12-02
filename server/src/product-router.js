@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
 import { config } from './config.js';
+import { writeAuditLog } from './audit-log-service.js';
 import { cacheResponse } from './cache.js';
 import { requireAdmin, requireAuth, requirePermission } from './middleware/auth.js';
 import {
@@ -181,6 +182,23 @@ router.post('/', requirePermission(productResource, 'create'), async (request, r
         request.auth.userId,
       ],
     );
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: 'product.created',
+      resource: 'product',
+      resourceId: inserted.rows[0].id,
+      summary: 'A product listing was created.',
+      afterData: {
+        name: input.name,
+        sourceReceiptId: input.sourceReceiptId,
+        quantityKg: input.quantityKg,
+        pricePerKg: input.pricePerKg,
+        available: input.available,
+      },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
     const products = await queryProducts(client, inserted.rows[0].id);
     await client.query('COMMIT');
     return response.status(201).json({ product: toProductResponse(products[0]) });
