@@ -176,35 +176,72 @@ router.put('/users/:userId/role', async (request, response) => {
     return response.status(400).json({ error: 'userId must be a UUID.' });
   }
 
-  const result = await request.app.locals.pool.query(
-    `UPDATE users AS target
-     SET role_id = target_role.id
-     FROM roles AS target_role
-     WHERE target.id = $1::uuid
-       AND target_role.name = $2
-       AND target.role_id <> (SELECT id FROM roles WHERE name = 'admin')
-     RETURNING target.id, target.full_name, target.email, target.phone,
-               target.created_at, target.updated_at`,
-    [userId, role],
-  );
-  if (result.rowCount === 0) {
-    return response.status(404).json({
-      error: 'User not found or administrator accounts cannot be reassigned.',
-    });
-  }
+  const client = await request.app.locals.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const previous = await client.query(
+      `SELECT users.id, users.full_name, users.email, users.phone,
+              users.created_at, users.updated_at, roles.name AS role_name
+       FROM users
+       JOIN roles ON roles.id = users.role_id
+       WHERE users.id = $1
+       FOR UPDATE OF users`,
+      [userId],
+    );
+    if (previous.rowCount === 0 || previous.rows[0].role_name === 'admin') {
+      await client.query('ROLLBACK');
+      return response.status(404).json({
+        error: 'User not found or administrator accounts cannot be reassigned.',
+      });
+    }
 
-  const [user] = result.rows;
-  return response.json({
-    user: {
-      id: user.id,
-      fullName: user.full_name,
-      email: user.email,
-      phone: user.phone,
-      role,
-      createdAt: user.created_at,
-      updatedAt: user.updated_at,
-    },
-  });
+    const result = await client.query(
+      `UPDATE users AS target
+       SET role_id = target_role.id
+       FROM roles AS target_role
+       WHERE target.id = $1::uuid
+         AND target_role.name = $2
+       RETURNING target.id, target.full_name, target.email, target.phone,
+                 target.created_at, target.updated_at`,
+      [userId, role],
+    );
+    if (result.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return response.status(400).json({ error: 'The requested role is unavailable.' });
+    }
+
+    const user = result.rows[0];
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: 'user.role_changed',
+      resource: 'user',
+      resourceId: userId,
+      summary: 'An administrator changed a user role.',
+      beforeData: { role: previous.rows[0].role_name },
+      afterData: { role },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
+    await client.query('COMMIT');
+
+    return response.json({
+      user: {
+        id: user.id,
+        fullName: user.full_name,
+        email: user.email,
+        phone: user.phone,
+        role,
+        createdAt: user.created_at,
+        updatedAt: user.updated_at,
+      },
+    });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 });
 
 router.get('/permissions', async (request, response) => {
