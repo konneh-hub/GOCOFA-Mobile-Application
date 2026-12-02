@@ -154,7 +154,7 @@ function createStaffRouter({
                   ${includeSpecialization ? '$7, $8, $9' : '$6, $7, $8'}
            FROM users
            JOIN roles ON roles.id = users.role_id
-           WHERE users.id = $1 AND roles.name = $10
+           WHERE users.id = $1 AND roles.name = ${includeSpecialization ? 10 : 9}
            RETURNING id, user_id, employee_code, province_id, chiefdom_id,
                      assigned_area, ${includeSpecialization ? 'specialization,' : ''}
                      status, notes, created_at, updated_at`,
