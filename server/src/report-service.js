@@ -285,7 +285,7 @@ export async function runReport(pool, reportType, options) {
   const rowValues = [...values, options.pageSize, (options.page - 1) * options.pageSize];
   const pageSql = `SELECT ${projection} ${fromClause}
     ${definition.groupBy ?? ''}
-    ORDER BY ${definition.groupBy ? '2' : definition.columns.at(-1)[1]} DESC NULLS LAST
+    ORDER BY ${definition.groupBy ? '2' : definition.dateColumn} DESC NULLS LAST
     LIMIT $${rowValues.length - 1} OFFSET $${rowValues.length}`;
   const result = await pool.query(pageSql, rowValues);
 
