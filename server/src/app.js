@@ -13,6 +13,11 @@ import inventoryRouter from './inventory-router.js';
 import productRouter from './product-router.js';
 import marketplaceRouter from './marketplace-router.js';
 import moduleAnalyticsRouter from './module-analytics-router.js';
+import {
+  agentManagementRouter,
+  fieldOfficerManagementRouter,
+} from './staff-management-router.js';
+import customerManagementRouter from './customer-management-router.js';
 import { cacheResponse, invalidateCacheOnWrite } from './cache.js';
 
 export function createApp(pool, redis = null) {
@@ -56,6 +61,9 @@ export function createApp(pool, redis = null) {
   app.use('/api/inventory', inventoryRouter);
   app.use('/api/products', productRouter);
   app.use('/api/marketplace', marketplaceRouter);
+  app.use('/api/agents', agentManagementRouter);
+  app.use('/api/field-officers', fieldOfficerManagementRouter);
+  app.use('/api/customers', customerManagementRouter);
   app.use('/api/analytics/modules', moduleAnalyticsRouter);
   app.use('/api/analytics/mopdules', moduleAnalyticsRouter);
   app.use((request, response) => {
