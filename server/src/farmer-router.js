@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
 import { config } from './config.js';
+import { writeAuditLog } from './audit-log-service.js';
 import { cacheResponse } from './cache.js';
 import {
   requireAdmin,
@@ -118,31 +119,59 @@ router.put('/:farmerId/review', requireAdmin, async (request, response) => {
     throw error;
   }
 
-  const result = await request.app.locals.pool.query(
-    `WITH updated AS (
-       UPDATE farmers
-       SET verification_status = $2,
-           rejection_reason = $3,
-           reviewed_by = $4,
-           reviewed_at = NOW()
-       WHERE id = $1
-       RETURNING id, full_name, phone_number, province_id, chiefdom_id, community,
-                 district,
-                 profile_photo_url, profile_photo_public_id, cooperative_name,
-                 created_at, updated_at, verification_status, rejection_reason
-     )
-     SELECT updated.*, provinces.name AS province_name, chiefdoms.name AS chiefdom_name
-     FROM updated
-     JOIN provinces ON provinces.id = updated.province_id
-     JOIN chiefdoms
-       ON chiefdoms.id = updated.chiefdom_id
-      AND chiefdoms.province_id = updated.province_id`,
-    [request.params.farmerId, input.status, input.rejectionReason, request.auth.userId],
-  );
-  if (result.rowCount === 0) {
-    return response.status(404).json({ error: 'Farmer not found.' });
+  const client = await request.app.locals.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existing = await client.query(
+      'SELECT id, verification_status FROM farmers WHERE id = $1 FOR UPDATE',
+      [request.params.farmerId],
+    );
+    if (existing.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return response.status(404).json({ error: 'Farmer not found.' });
+    }
+
+    const result = await client.query(
+      `WITH updated AS (
+         UPDATE farmers
+         SET verification_status = $2,
+             rejection_reason = $3,
+             reviewed_by = $4,
+             reviewed_at = NOW()
+         WHERE id = $1
+         RETURNING id, full_name, phone_number, province_id, chiefdom_id, community,
+                   district, profile_photo_url, profile_photo_public_id, cooperative_name,
+                   created_at, updated_at, verification_status, rejection_reason
+       )
+       SELECT updated.*, provinces.name AS province_name, chiefdoms.name AS chiefdom_name
+       FROM updated
+       JOIN provinces ON provinces.id = updated.province_id
+       JOIN chiefdoms
+         ON chiefdoms.id = updated.chiefdom_id
+        AND chiefdoms.province_id = updated.province_id`,
+      [request.params.farmerId, input.status, input.rejectionReason, request.auth.userId],
+    );
+
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: `farmer.${input.status}`,
+      resource: 'farmer',
+      resourceId: request.params.farmerId,
+      summary: input.status === 'verified' ? 'A farmer was verified.' : 'A farmer was rejected.',
+      beforeData: { verificationStatus: existing.rows[0].verification_status },
+      afterData: { verificationStatus: input.status, rejectionReason: input.rejectionReason },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
+    await client.query('COMMIT');
+    return response.json({ farmer: toFarmerResponse(result.rows[0]) });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
-  return response.json({ farmer: toFarmerResponse(result.rows[0]) });
 });
 
 router.post('/', requirePermission(moduleResource, 'create'), async (request, response) => {
@@ -287,14 +316,41 @@ router.delete('/:farmerId', requirePermission(moduleResource, 'delete'), async (
     return response.status(400).json({ error: 'farmerId must be a valid UUID.' });
   }
 
-  const result = await request.app.locals.pool.query(
-    'DELETE FROM farmers WHERE id = $1 RETURNING id',
-    [request.params.farmerId],
-  );
-  if (result.rowCount === 0) {
-    return response.status(404).json({ error: 'Farmer not found.' });
+  const client = await request.app.locals.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existing = await client.query(
+      'SELECT id, full_name, verification_status FROM farmers WHERE id = $1 FOR UPDATE',
+      [request.params.farmerId],
+    );
+    if (existing.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return response.status(404).json({ error: 'Farmer not found.' });
+    }
+
+    await client.query('DELETE FROM farmers WHERE id = $1', [request.params.farmerId]);
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: 'farmer.deleted',
+      resource: 'farmer',
+      resourceId: request.params.farmerId,
+      summary: 'A farmer record was deleted.',
+      beforeData: {
+        fullName: existing.rows[0].full_name,
+        verificationStatus: existing.rows[0].verification_status,
+      },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
+    await client.query('COMMIT');
+    return response.json({ deletedFarmerId: request.params.farmerId });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
-  return response.json({ deletedFarmerId: result.rows[0].id });
 });
 
 function toFarmerResponse(farmer) {
