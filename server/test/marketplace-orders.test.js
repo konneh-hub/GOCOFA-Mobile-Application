@@ -406,6 +406,7 @@ test('order review is permission-gated and customer roles cannot access internal
 
   pool.orders.push({
     id: 'order-1',
+    buyer_id: userId,
     product_id: product.id,
     order_number: 'GOCOFA-ORD-00000001',
     product_code: product.product_code,
