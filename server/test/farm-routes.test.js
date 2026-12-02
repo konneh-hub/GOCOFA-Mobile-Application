@@ -36,6 +36,17 @@ function createMemoryPool() {
     }));
 
   const execute = async (sql, values = []) => {
+    if (sql.includes('INSERT INTO audit_logs')) {
+      return { rowCount: 1, rows: [{ id: 'audit-entry', created_at: '2026-12-02T00:00:00.000Z' }] };
+    }
+    if (sql.includes('FROM farms WHERE id = $1 FOR UPDATE')) {
+      return {
+        rowCount: values[0] === farmId ? 1 : 0,
+        rows: values[0] === farmId
+          ? [{ id: farmId, verification_status: 'pending', farmer_id: 'farmer-1', area_hectares: 2 }]
+          : [],
+      };
+    }
     if (sql.includes('permissions.resource = $2')) {
       const actions = Array.isArray(values[2]) ? values[2] : [values[2]];
       const allowed = roles.get(values[0]) === 'admin' ||
