@@ -122,6 +122,15 @@ test('notification inbox requires authentication and returns only the signed-in 
   assert.equal(body.notifications[0].id, notificationId);
   assert.equal(body.notifications[0].isRead, false);
   assert.equal(body.pagination.total, 1);
+
+  const detailResponse = await fetch(
+    `${baseUrl}/api/notifications/${notificationId}`,
+    {
+      headers: { Authorization: `Bearer ${tokenFor(userId)}` },
+    },
+  );
+  assert.equal(detailResponse.status, 200);
+  assert.equal((await detailResponse.json()).notification.id, notificationId);
 });
 
 test('users can read, clear and delete only their own notification records', async (context) => {
