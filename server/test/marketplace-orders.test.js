@@ -181,6 +181,12 @@ function createMemoryPool() {
               rowCount: 1,
             };
           }
+          if (sql.includes('INSERT INTO audit_logs')) {
+            return {
+              rows: [{ id: '00000000-0000-4000-8000-000000000098', created_at: '2026-12-01T13:00:00.000Z' }],
+              rowCount: 1,
+            };
+          }
           if (sql.includes('SELECT id FROM users WHERE id = $1')) {
             return {
               rows: values[0] === userId || values[0] === otherUserId
