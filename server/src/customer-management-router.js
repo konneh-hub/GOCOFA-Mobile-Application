@@ -31,7 +31,9 @@ router.get(
     const search = typeof request.query.search === 'string'
       ? request.query.search.trim().slice(0, 120)
       : '';
-    const values = [`%${search.replace(/[\\%_]/g, '\\$&')}%`];
+    const values = search
+      ? [`%${search.replace(/[\\%_]/g, '\\const values = [`%${search.replace(/[\\%_]/g, '\\$&')}%`];')}%`]
+      : [];
     const where = search
       ? 'AND (users.full_name ILIKE $1 OR users.email ILIKE $1 OR users.phone ILIKE $1)'
       : '';
