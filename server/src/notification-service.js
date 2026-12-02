@@ -75,6 +75,11 @@ export async function createNotification(client, input) {
     error.code = 'RECIPIENT_NOT_FOUND';
     throw error;
   }
+  if (recipientRole && recipients.rowCount === 0) {
+    const error = new Error('No users are currently assigned to the selected role.');
+    error.code = 'ROLE_RECIPIENTS_NOT_FOUND';
+    throw error;
+  }
 
   if (recipients.rowCount > 0) {
     await client.query(
