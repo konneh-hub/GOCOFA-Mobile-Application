@@ -309,7 +309,7 @@ export function toCsv(report) {
   if (headers.length === 0) return '';
   const escapeCell = (value) => {
     let text = value == null ? '' : value instanceof Date ? value.toISOString() : String(value);
-    if (typeof value === 'string' && /^[\\u0000-\\u0020]*[=+\\-@]/.test(text)) text = `'${text}`;
+    if (typeof value === 'string' && /^[\u0000-\u0020]*[=+\-@]/.test(text)) text = "'" + text;
     return `"${text.replaceAll('"', '""')}"`;
   };
   return [
