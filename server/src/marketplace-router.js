@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
 import { createNotification } from './notification-service.js';
+import { writeAuditLog } from './audit-log-service.js';
 
 import { queryProducts, toMarketplaceProductResponse } from './product-router.js';
 import { requireAuth, requirePermission, requireRole } from './middleware/auth.js';
@@ -577,6 +578,24 @@ router.put(
         },
         createdBy: request.auth.userId,
         recipientUserId: order.buyer_id,
+      });
+      await writeAuditLog(client, {
+        actorId: request.auth.userId,
+        action: `marketplace.order_${input.status}`,
+        resource: 'marketplace_order',
+        resourceId: order.order_number,
+        summary: input.status === 'confirmed'
+          ? 'A Marketplace order was confirmed.'
+          : 'A Marketplace order was rejected.',
+        beforeData: { status: order.status },
+        afterData: {
+          status: input.status,
+          rejectionReason: input.rejectionReason,
+        },
+        metadata: { orderNumber: order.order_number },
+        ipAddress: request.ip,
+        userAgent: request.get('user-agent'),
+        requestId: request.id ?? null,
       });
       await client.query('COMMIT');
 
