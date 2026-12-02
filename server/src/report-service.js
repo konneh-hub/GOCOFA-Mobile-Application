@@ -235,7 +235,7 @@ export async function runReport(pool, reportType, options) {
   }
   if (options.to) {
     values.push(options.to);
-    filters.push(`${definition.dateColumn} < ${values.length}::date + INTERVAL '1 day'`);
+    filters.push(`${definition.dateColumn} < $${values.length}::date + INTERVAL '1 day'`);
   }
 
   let fromClause = definition.from;
@@ -243,7 +243,7 @@ export async function runReport(pool, reportType, options) {
     if (reportType === 'agent-performance') {
       const conditions = [];
       if (options.from) conditions.push('purchases.created_at >= $1::date');
-      if (options.to) conditions.push(`purchases.created_at < ${values.length}::date + INTERVAL '1 day'`);
+      if (options.to) conditions.push(`purchases.created_at < $${values.length}::date + INTERVAL '1 day'`);
       if (conditions.length) {
         fromClause = fromClause.replace(
           'LEFT JOIN cocoa_purchases AS purchases ON purchases.purchased_by = users.id',
@@ -258,8 +258,8 @@ export async function runReport(pool, reportType, options) {
         farmConditions.push('farms.created_at >= $1::date');
       }
       if (options.to) {
-        farmerConditions.push(`farmers.created_at < ${values.length}::date + INTERVAL '1 day'`);
-        farmConditions.push(`farms.created_at < ${values.length}::date + INTERVAL '1 day'`);
+        farmerConditions.push(`farmers.created_at < $${values.length}::date + INTERVAL '1 day'`);
+        farmConditions.push(`farms.created_at < $${values.length}::date + INTERVAL '1 day'`);
       }
       if (farmerConditions.length) {
         fromClause = fromClause
