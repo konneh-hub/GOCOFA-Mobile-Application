@@ -193,6 +193,11 @@ router.post(
       if (error.code === '23503' || error.code === 'RECIPIENT_NOT_FOUND') {
         return response.status(404).json({ error: 'The selected recipient does not exist.' });
       }
+      if (error.code === 'ROLE_RECIPIENTS_NOT_FOUND') {
+        return response.status(409).json({
+          error: 'No users are currently assigned to the selected role.',
+        });
+      }
       throw error;
     } finally {
       client.release();
@@ -236,6 +241,42 @@ router.delete('/:notificationId', async (request, response) => {
     return response.status(404).json({ error: 'Notification not found.' });
   }
   return response.status(204).end();
+});
+
+router.get('/:notificationId', async (request, response) => {
+  if (!uuidPattern.test(request.params.notificationId)) {
+    return response.status(400).json({ error: 'notificationId must be a valid UUID.' });
+  }
+
+  const result = await request.app.locals.pool.query(
+    `SELECT notifications.id, notifications.type, notifications.title,
+            notifications.message, notifications.data,
+            notifications.created_at, recipients.read_at
+     FROM notification_recipients AS recipients
+     JOIN notifications ON notifications.id = recipients.notification_id
+     WHERE recipients.notification_id = $1
+       AND recipients.user_id = $2
+       AND recipients.deleted_at IS NULL`,
+    [request.params.notificationId, request.auth.userId],
+  );
+
+  if (result.rowCount === 0) {
+    return response.status(404).json({ error: 'Notification not found.' });
+  }
+
+  const notification = result.rows[0];
+  return response.json({
+    notification: {
+      id: notification.id,
+      type: notification.type,
+      title: notification.title,
+      message: notification.message,
+      data: notification.data,
+      isRead: notification.read_at !== null,
+      readAt: notification.read_at,
+      createdAt: notification.created_at,
+    },
+  });
 });
 
 export default router;
