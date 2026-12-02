@@ -188,6 +188,88 @@ function createMemoryPool() {
             return { rowCount: null, rows: [] };
           }
 
+          if (sql.includes('INSERT INTO audit_logs')) {
+            return { rowCount: 1, rows: [{ id: randomUUID(), created_at: timestamp }] };
+          }
+
+          if (sql.includes('SELECT users.id, users.full_name') && sql.includes('FOR UPDATE OF users')) {
+            const user = directoryUsers.find((item) => item.id === values[0]);
+            if (!user) return { rowCount: 0, rows: [] };
+            return {
+              rowCount: 1,
+              rows: [{
+                id: user.id,
+                full_name: user.full_name,
+                email: user.email,
+                phone: user.phone,
+                created_at: user.created_at,
+                updated_at: user.updated_at,
+                role_name: userRoles.get(user.id),
+              }],
+            };
+          }
+
+          if (sql.includes('INSERT INTO users')) {
+            const [fullName, email, phone, passwordHash, role] = values;
+            if (directoryUsers.some((user) => (email && user.email === email) || (phone && user.phone === phone))) {
+              throw Object.assign(new Error('duplicate'), { code: '23505' });
+            }
+            const user = {
+              id: randomUUID(),
+              full_name: fullName,
+              email,
+              phone,
+              password_hash: passwordHash,
+              role_name: role,
+              created_at: timestamp,
+              updated_at: timestamp,
+            };
+            directoryUsers.push(user);
+            userRoles.set(user.id, role);
+            return {
+              rowCount: 1,
+              rows: [{
+                id: user.id,
+                full_name: fullName,
+                email,
+                phone,
+                created_at: timestamp,
+                updated_at: timestamp,
+              }],
+            };
+          }
+
+          if (sql.includes('UPDATE users AS target')) {
+            const [userId, role] = values;
+            const user = directoryUsers.find((item) => item.id === userId);
+            if (!user || userRoles.get(userId) === 'admin') {
+              return { rowCount: 0, rows: [] };
+            }
+            userRoles.set(userId, role);
+            user.role_name = role;
+            user.updated_at = new Date().toISOString();
+            return {
+              rowCount: 1,
+              rows: [{
+                id: user.id,
+                full_name: user.full_name,
+                email: user.email,
+                phone: user.phone,
+                created_at: user.created_at,
+                updated_at: user.updated_at,
+              }],
+            };
+          }
+
+          if (sql.includes('FROM role_permissions') && sql.includes('ORDER BY key')) {
+            const role = roles.find((item) => item.id === values[0]);
+            const ids = rolePermissions.get(role?.name) ?? new Set();
+            const rows = permissions
+              .filter((permission) => ids.has(permission.id))
+              .map((permission) => ({ key: `${permission.resource}:${permission.action}` }));
+            return { rowCount: rows.length, rows };
+          }
+
           if (sql.includes('SELECT id, name FROM roles WHERE name = $1')) {
             const role = roles.find((item) => item.name === values[0]);
             return { rowCount: role ? 1 : 0, rows: role ? [role] : [] };
