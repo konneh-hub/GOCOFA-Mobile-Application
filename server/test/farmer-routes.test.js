@@ -36,8 +36,13 @@ function createMemoryPool() {
   ]);
   const roles = new Map([[adminId, 'admin']]);
   const farmers = [];
+  const auditEvents = [];
   return {
+    auditEvents,
     async query(sql, values = []) {
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
+        return { rowCount: 0, rows: [] };
+      }
       if (sql.includes('permissions.resource = $2')) {
         const requestedActions = Array.isArray(values[2]) ? values[2] : [values[2]];
         const allowed =
@@ -101,10 +106,24 @@ function createMemoryPool() {
         const [farmerId, verificationStatus, rejectionReason, reviewedBy] = values;
         const farmer = farmers.find((item) => item.id === farmerId);
         if (!farmer) return { rowCount: 0, rows: [] };
+        const previousStatus = farmer.verification_status;
         farmer.verification_status = verificationStatus;
         farmer.rejection_reason = rejectionReason;
         farmer.reviewed_by = reviewedBy;
         farmer.reviewed_at = '2026-01-02T00:00:00.000Z';
+        if (sql.includes('INSERT INTO audit_logs')) {
+          auditEvents.push({
+            actor_user_id: reviewedBy,
+            action: 'farmer.reviewed',
+            entity_type: 'farmer',
+            entity_id: farmer.id,
+            details: {
+              previousStatus,
+              status: verificationStatus,
+              rejectionReason,
+            },
+          });
+        }
         const province = provinceRows.find((item) => item.id === farmer.province_id);
         const chiefdom = chiefdomRows.find((item) => item.id === farmer.chiefdom_id);
         return {
@@ -174,6 +193,12 @@ function createMemoryPool() {
         };
       }
       throw new Error('Unexpected query in farmer test database.');
+    },
+    async connect() {
+      return {
+        query: (sql, values = []) => this.query(sql, values),
+        release() {},
+      };
     },
   };
 }
@@ -281,7 +306,7 @@ test('farmer creation validates province-chiefdom membership and saves authorize
 });
 
 test('only admins can review farmers and rejection reasons follow create/read access', async (context) => {
-  const { baseUrl } = await startServer(context);
+  const { baseUrl, pool } = await startServer(context);
   const creatorHeaders = {
     Authorization: `Bearer ${tokenFor(creatorId)}`,
     'Content-Type': 'application/json',
@@ -351,6 +376,10 @@ test('only admins can review farmers and rejection reasons follow create/read ac
     body: JSON.stringify({ status: 'verified' }),
   });
   assert.equal((await reverified.json()).farmer.rejectionReason, null);
+  assert.equal(pool.auditEvents.length, 3);
+  assert.equal(pool.auditEvents[0].action, 'farmer.reviewed');
+  assert.equal(pool.auditEvents[0].details.status, 'verified');
+  assert.equal(pool.auditEvents[1].details.status, 'rejected');
 });
 
 test('farmer update and delete routes enforce module permissions', async (context) => {

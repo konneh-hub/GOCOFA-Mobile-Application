@@ -3,6 +3,7 @@ import { Router } from 'express';
 
 import { requireAdmin, requireAuth } from './middleware/auth.js';
 import { cacheResponse } from './cache.js';
+import { recordAuditEvent } from './audit-log.js';
 import { parseAdminCreateUserInput, ValidationError } from './validation.js';
 
 const router = Router();
@@ -152,35 +153,54 @@ router.put('/users/:userId/role', async (request, response) => {
     return response.status(400).json({ error: 'userId must be a UUID.' });
   }
 
-  const result = await request.app.locals.pool.query(
-    `UPDATE users AS target
-     SET role_id = target_role.id
-     FROM roles AS target_role
-     WHERE target.id = $1::uuid
-       AND target_role.name = $2
-       AND target.role_id <> (SELECT id FROM roles WHERE name = 'admin')
-     RETURNING target.id, target.full_name, target.email, target.phone,
-               target.created_at, target.updated_at`,
-    [userId, role],
-  );
-  if (result.rowCount === 0) {
-    return response.status(404).json({
-      error: 'User not found or administrator accounts cannot be reassigned.',
-    });
-  }
+  const client = await request.app.locals.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `UPDATE users AS target
+       SET role_id = target_role.id
+       FROM roles AS target_role
+       WHERE target.id = $1::uuid
+         AND target_role.name = $2
+         AND target.role_id <> (SELECT id FROM roles WHERE name = 'admin')
+       RETURNING target.id, target.full_name, target.email, target.phone,
+                 target.created_at, target.updated_at`,
+      [userId, role],
+    );
+    if (result.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return response.status(404).json({
+        error: 'User not found or administrator accounts cannot be reassigned.',
+      });
+    }
 
-  const [user] = result.rows;
-  return response.json({
-    user: {
-      id: user.id,
-      fullName: user.full_name,
-      email: user.email,
-      phone: user.phone,
-      role,
-      createdAt: user.created_at,
-      updatedAt: user.updated_at,
-    },
-  });
+    const [user] = result.rows;
+    await recordAuditEvent(client, {
+      actorUserId: request.auth.userId,
+      action: 'admin.user.role_changed',
+      entityType: 'user',
+      entityId: user.id,
+      details: { assignedRole: role },
+    });
+    await client.query('COMMIT');
+
+    return response.json({
+      user: {
+        id: user.id,
+        fullName: user.full_name,
+        email: user.email,
+        phone: user.phone,
+        role,
+        createdAt: user.created_at,
+        updatedAt: user.updated_at,
+      },
+    });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 });
 
 router.get('/permissions', async (request, response) => {
@@ -259,6 +279,14 @@ router.put('/roles/:roleName/permissions', async (request, response) => {
     }
 
     const roleId = roleResult.rows[0].id;
+    const existingPermissions = await client.query(
+      `SELECT permissions.resource || ':' || permissions.action AS key
+       FROM role_permissions
+       JOIN permissions ON permissions.id = role_permissions.permission_id
+       WHERE role_permissions.role_id = $1
+       ORDER BY key`,
+      [roleId],
+    );
     await client.query('DELETE FROM role_permissions WHERE role_id = $1', [roleId]);
     if (permissionResult.rows.length > 0) {
       await client.query(
@@ -269,6 +297,17 @@ router.put('/roles/:roleName/permissions', async (request, response) => {
       );
     }
 
+    await recordAuditEvent(client, {
+      actorUserId: request.auth.userId,
+      action: 'admin.role.permissions_changed',
+      entityType: 'role',
+      entityId: roleId,
+      details: {
+        role: roleName,
+        previousPermissions: existingPermissions.rows.map((permission) => permission.key),
+        permissions: permissionResult.rows.map((permission) => permission.key).sort(),
+      },
+    });
     await client.query('COMMIT');
     return response.json({
       role: roleName,

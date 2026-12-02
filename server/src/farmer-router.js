@@ -118,31 +118,64 @@ router.put('/:farmerId/review', requireAdmin, async (request, response) => {
     throw error;
   }
 
-  const result = await request.app.locals.pool.query(
-    `WITH updated AS (
+  const client = await request.app.locals.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `WITH existing AS (
+         SELECT verification_status
+         FROM farmers
+         WHERE id = $1
+         FOR UPDATE
+       ),
+       updated AS (
        UPDATE farmers
        SET verification_status = $2,
            rejection_reason = $3,
            reviewed_by = $4,
            reviewed_at = NOW()
-       WHERE id = $1
-       RETURNING id, full_name, phone_number, province_id, chiefdom_id, community,
-                 district,
-                 profile_photo_url, profile_photo_public_id, cooperative_name,
-                 created_at, updated_at, verification_status, rejection_reason
-     )
-     SELECT updated.*, provinces.name AS province_name, chiefdoms.name AS chiefdom_name
-     FROM updated
-     JOIN provinces ON provinces.id = updated.province_id
-     JOIN chiefdoms
-       ON chiefdoms.id = updated.chiefdom_id
-      AND chiefdoms.province_id = updated.province_id`,
-    [request.params.farmerId, input.status, input.rejectionReason, request.auth.userId],
-  );
-  if (result.rowCount === 0) {
-    return response.status(404).json({ error: 'Farmer not found.' });
+       FROM existing
+       WHERE farmers.id = $1
+       RETURNING farmers.id, farmers.full_name, farmers.phone_number,
+                 farmers.province_id, farmers.chiefdom_id, farmers.community,
+                 farmers.district, farmers.profile_photo_url,
+                 farmers.profile_photo_public_id, farmers.cooperative_name,
+                 farmers.created_at, farmers.updated_at,
+                 farmers.verification_status, farmers.rejection_reason,
+                 existing.verification_status AS previous_status
+       ),
+       audit AS (
+         INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details)
+         SELECT $4, 'farmer.reviewed', 'farmer', updated.id::text,
+                jsonb_build_object(
+                  'previousStatus', updated.previous_status,
+                  'status', updated.verification_status,
+                  'rejectionReason', updated.rejection_reason
+                )
+         FROM updated
+         RETURNING entity_id
+       )
+       SELECT updated.*, provinces.name AS province_name, chiefdoms.name AS chiefdom_name
+       FROM updated
+       JOIN audit ON audit.entity_id = updated.id::text
+       JOIN provinces ON provinces.id = updated.province_id
+       JOIN chiefdoms
+         ON chiefdoms.id = updated.chiefdom_id
+        AND chiefdoms.province_id = updated.province_id`,
+      [request.params.farmerId, input.status, input.rejectionReason, request.auth.userId],
+    );
+    if (result.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return response.status(404).json({ error: 'Farmer not found.' });
+    }
+    await client.query('COMMIT');
+    return response.json({ farmer: toFarmerResponse(result.rows[0]) });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
-  return response.json({ farmer: toFarmerResponse(result.rows[0]) });
 });
 
 router.post('/', requirePermission(moduleResource, 'create'), async (request, response) => {

@@ -27,6 +27,7 @@ const roles = new Map([[adminId, 'admin']]);
 function createMemoryPool() {
   const purchases = [];
   const receipts = [];
+  const auditEvents = [];
   let photoId = 0;
   const rowsFor = (userId, id = null) => purchases
     .filter((purchase) => id === null || purchase.id === id)
@@ -119,6 +120,16 @@ function createMemoryPool() {
       purchase.reviewed_at = new Date().toISOString();
       return { rowCount: 1, rows: [] };
     }
+    if (sql.includes('INSERT INTO audit_logs')) {
+      auditEvents.push({
+        actor_user_id: values[0],
+        action: values[1],
+        entity_type: values[2],
+        entity_id: values[3],
+        details: JSON.parse(values[4]),
+      });
+      return { rowCount: 1, rows: [] };
+    }
     if (sql.includes('UPDATE cocoa_purchases') && sql.includes('SET farmer_id = $2')) {
       const purchase = purchases.find((item) => item.id === values[0]);
       if (!purchase) return { rowCount: 0, rows: [] };
@@ -201,6 +212,7 @@ function createMemoryPool() {
   };
 
   return {
+    auditEvents,
     query: execute,
     async connect() {
       return { query: execute, release() {} };
@@ -247,7 +259,13 @@ const purchaseInput = {
 };
 
 test('cocoa purchases enforce permissions and only admin verification adds inventory', async (context) => {
-  const baseUrl = await startServer(context);
+  const pool = createMemoryPool();
+  const server = createApp(pool).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  context.after(() => new Promise((resolve) => server.close(resolve)));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
   const headersFor = (userId) => ({
     Authorization: `Bearer ${tokenFor(userId)}`,
     'Content-Type': 'application/json',
@@ -305,6 +323,12 @@ test('cocoa purchases enforce permissions and only admin verification adds inven
   const verifiedPurchase = (await verifiedResponse.json()).purchase;
   assert.equal(verifiedPurchase.verificationStatus, 'verified');
   assert.equal(verifiedPurchase.receiptNumber, 'GOCOFA-REC-00000001');
+  assert.equal(pool.auditEvents.length, 1);
+  assert.equal(pool.auditEvents[0].action, 'cocoa_purchase.reviewed');
+  assert.deepEqual(pool.auditEvents[0].details, {
+    previousStatus: 'pending',
+    status: 'verified',
+  });
 
   const inventoryResponse = await fetch(`${baseUrl}/api/inventory`, {
     headers: headersFor(inventoryReaderId),

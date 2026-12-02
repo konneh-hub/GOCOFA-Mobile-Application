@@ -10,6 +10,9 @@ const { createApp } = await import('../src/app.js');
 const readerId = '00000000-0000-4000-8000-000000000051';
 const deniedId = '00000000-0000-4000-8000-000000000052';
 const sourceReaderId = '00000000-0000-4000-8000-000000000053';
+const adminId = '00000000-0000-4000-8000-000000000054';
+const pendingProductId = '00000000-0000-4000-8000-000000000060';
+const roles = new Map([[adminId, 'admin']]);
 const productPermissions = new Map([
   [readerId, new Map([['module_product_management', new Set(['read'])]])],
   [
@@ -44,11 +47,26 @@ function createMemoryPool() {
     updated_at: '2026-01-02T00:00:00.000Z',
     source_available_quantity_kg: '24.875',
   };
+  const pendingProduct = {
+    ...publicProduct,
+    id: pendingProductId,
+    product_code: 'GOCOFA-PROD-00000002',
+    name: 'Pending Cocoa',
+    verification_status: 'pending',
+    rejection_reason: null,
+    reviewed_at: null,
+  };
+  const products = [publicProduct, pendingProduct];
   const queries = [];
+  const auditEvents = [];
   return {
     queries,
+    auditEvents,
     async query(sql, values = []) {
       queries.push({ sql, values });
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
+        return { rowCount: 0, rows: [] };
+      }
       if (sql.includes('permissions.resource = $2')) {
         const actions = Array.isArray(values[2]) ? values[2] : [values[2]];
         const allowed = actions.some((action) =>
@@ -57,18 +75,57 @@ function createMemoryPool() {
         return { rowCount: allowed ? 1 : 0, rows: allowed ? [{}] : [] };
       }
       if (sql.includes("roles.name = 'admin'")) {
-        return { rowCount: 0, rows: [] };
+        const allowed = roles.get(values[0]) === 'admin';
+        return { rowCount: allowed ? 1 : 0, rows: allowed ? [{}] : [] };
+      }
+      if (sql.includes('UPDATE products') && sql.includes("verification_status = 'pending'")) {
+        const product = products.find((item) =>
+          item.id === values[0] && item.verification_status === 'pending',
+        );
+        if (!product) return { rowCount: 0, rows: [] };
+        product.verification_status = values[1];
+        product.rejection_reason = values[2];
+        product.reviewed_at = '2026-01-03T00:00:00.000Z';
+        auditEvents.push({
+          actor_user_id: values[3],
+          action: 'product.reviewed',
+          entity_type: 'product',
+          entity_id: product.id,
+          details: {
+            status: product.verification_status,
+            rejectionReason: product.rejection_reason,
+          },
+        });
+        return { rowCount: 1, rows: [{ id: product.id }] };
+      }
+      if (sql.includes('SELECT id FROM products WHERE id = $1')) {
+        const product = products.find((item) => item.id === values[0]);
+        return { rowCount: product ? 1 : 0, rows: product ? [{ id: product.id }] : [] };
       }
       if (sql.includes('FROM products')) {
+        const rows = products.filter((product) =>
+          (values[0] === null || product.id === values[0]) &&
+          (values[1] !== true || (
+            product.verification_status === 'verified' &&
+            product.available &&
+            Number(product.quantity_kg) > 0
+          )),
+        );
         return {
-          rowCount: values[1] === true ? 1 : 0,
-          rows: values[1] === true ? [publicProduct] : [],
+          rowCount: rows.length,
+          rows,
         };
       }
       if (sql.includes('FROM inventory_receipts AS receipts')) {
         return { rowCount: 0, rows: [] };
       }
       throw new Error(`Unexpected product test query: ${sql}`);
+    },
+    async connect() {
+      return {
+        query: (sql, values = []) => this.query(sql, values),
+        release() {},
+      };
     },
   };
 }
@@ -126,6 +183,37 @@ test('product APIs enforce product and inventory permissions', async (context) =
     headers: sourceReaderHeaders,
   });
   assert.equal(authorizedUploadWithoutImage.status, 400);
+});
+
+test('product reviews are audited atomically and cannot be repeated', async (context) => {
+  const { baseUrl, pool } = await startServer(context);
+  const endpoint = `${baseUrl}/api/products/${pendingProductId}/review`;
+  const headers = {
+    Authorization: `Bearer ${tokenFor(adminId)}`,
+    'Content-Type': 'application/json',
+  };
+
+  const response = await fetch(endpoint, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ status: 'rejected', rejectionReason: 'Photo needs replacement.' }),
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).product.verificationStatus, 'rejected');
+  assert.equal(pool.auditEvents.length, 1);
+  assert.equal(pool.auditEvents[0].action, 'product.reviewed');
+  assert.deepEqual(pool.auditEvents[0].details, {
+    status: 'rejected',
+    rejectionReason: 'Photo needs replacement.',
+  });
+
+  const repeatedReview = await fetch(endpoint, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ status: 'verified' }),
+  });
+  assert.equal(repeatedReview.status, 409);
+  assert.equal(pool.auditEvents.length, 1);
 });
 
 test('public Marketplace returns only approved available products without purchase identifiers', async (context) => {

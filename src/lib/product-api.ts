@@ -73,7 +73,12 @@ export type MarketplaceOrderRequest = {
   createdAt: string;
 };
 
-export type MarketplaceOrderStatus = 'pending' | 'confirmed' | 'rejected' | 'cancelled';
+export type MarketplaceOrderStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'rejected'
+  | 'cancelled'
+  | 'fulfilled';
 
 export type MarketplaceOrderRecord = Omit<MarketplaceOrderRequest, 'status'> & {
   status: MarketplaceOrderStatus;
@@ -83,14 +88,36 @@ export type MarketplaceOrderRecord = Omit<MarketplaceOrderRequest, 'status'> & {
   reviewedAt: string | null;
   reviewedByName: string | null;
   rejectionReason: string | null;
+  cancelledAt: string | null;
+  fulfilledAt: string | null;
+  fulfilledByName: string | null;
 };
 
-export type MarketplaceOrderHistoryItem = Omit<MarketplaceOrderRecord, 'buyerName' | 'buyerEmail' | 'buyerPhone' | 'reviewedByName'> & {
+export type MarketplaceOrderHistoryItem = Omit<
+  MarketplaceOrderRecord,
+  'buyerName' | 'buyerEmail' | 'buyerPhone' | 'reviewedByName' | 'fulfilledByName'
+> & {
   isUnread: boolean;
 };
 
 export type MarketplaceOrderHistory = {
   orders: MarketplaceOrderHistoryItem[];
+  unreadCount: number;
+};
+
+export type MarketplaceOrderNotification = {
+  id: string;
+  orderNumber: string;
+  productName: string;
+  eventType: 'confirmed' | 'rejected' | 'fulfilled';
+  message: string;
+  createdAt: string;
+  readAt: string | null;
+  isRead: boolean;
+};
+
+export type MarketplaceNotifications = {
+  notifications: MarketplaceOrderNotification[];
   unreadCount: number;
 };
 
@@ -175,7 +202,8 @@ function isMarketplaceOrderStatus(value: unknown): value is MarketplaceOrderStat
   return value === 'pending' ||
     value === 'confirmed' ||
     value === 'rejected' ||
-    value === 'cancelled';
+    value === 'cancelled' ||
+    value === 'fulfilled';
 }
 
 function parseMarketplaceOrderHistoryItem(value: unknown): MarketplaceOrderHistoryItem {
@@ -194,6 +222,8 @@ function parseMarketplaceOrderHistoryItem(value: unknown): MarketplaceOrderHisto
     typeof value.createdAt !== 'string' ||
     !(typeof value.reviewedAt === 'string' || value.reviewedAt === null) ||
     !(typeof value.rejectionReason === 'string' || value.rejectionReason === null) ||
+    !(typeof value.cancelledAt === 'string' || value.cancelledAt === null) ||
+    !(typeof value.fulfilledAt === 'string' || value.fulfilledAt === null) ||
     typeof value.isUnread !== 'boolean'
   ) {
     throw new Error('The server returned an invalid Marketplace order history item.');
@@ -210,6 +240,8 @@ function parseMarketplaceOrderHistoryItem(value: unknown): MarketplaceOrderHisto
     reviewedAt: value.reviewedAt,
     rejectionReason: value.rejectionReason,
     isUnread: value.isUnread,
+    cancelledAt: value.cancelledAt,
+    fulfilledAt: value.fulfilledAt,
   };
 }
 
@@ -324,7 +356,10 @@ function parseMarketplaceOrderRecord(value: unknown): MarketplaceOrderRecord {
     typeof value.createdAt !== 'string' ||
     !(typeof value.reviewedAt === 'string' || value.reviewedAt === null) ||
     !(typeof value.reviewedByName === 'string' || value.reviewedByName === null) ||
-    !(typeof value.rejectionReason === 'string' || value.rejectionReason === null)
+    !(typeof value.rejectionReason === 'string' || value.rejectionReason === null) ||
+    !(typeof value.cancelledAt === 'string' || value.cancelledAt === null) ||
+    !(typeof value.fulfilledAt === 'string' || value.fulfilledAt === null) ||
+    !(typeof value.fulfilledByName === 'string' || value.fulfilledByName === null)
   ) {
     throw new Error('The server returned an invalid Marketplace order record.');
   }
@@ -343,6 +378,9 @@ function parseMarketplaceOrderRecord(value: unknown): MarketplaceOrderRecord {
     reviewedAt: value.reviewedAt,
     reviewedByName: value.reviewedByName,
     rejectionReason: value.rejectionReason,
+    cancelledAt: value.cancelledAt,
+    fulfilledAt: value.fulfilledAt,
+    fulfilledByName: value.fulfilledByName,
   };
 }
 
@@ -608,6 +646,62 @@ export async function markMarketplaceOrderHistoryRead(token: string): Promise<vo
   }
 }
 
+function parseMarketplaceOrderNotification(value: unknown): MarketplaceOrderNotification {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    typeof value.orderNumber !== 'string' ||
+    typeof value.productName !== 'string' ||
+    (value.eventType !== 'confirmed' &&
+      value.eventType !== 'rejected' &&
+      value.eventType !== 'fulfilled') ||
+    typeof value.message !== 'string' ||
+    typeof value.createdAt !== 'string' ||
+    !(typeof value.readAt === 'string' || value.readAt === null) ||
+    typeof value.isRead !== 'boolean'
+  ) {
+    throw new Error('The server returned an invalid Marketplace notification.');
+  }
+  return {
+    id: value.id,
+    orderNumber: value.orderNumber,
+    productName: value.productName,
+    eventType: value.eventType,
+    message: value.message,
+    createdAt: value.createdAt,
+    readAt: value.readAt,
+    isRead: value.isRead,
+  };
+}
+
+export async function getMarketplaceNotifications(
+  token: string,
+): Promise<MarketplaceNotifications> {
+  const payload = await requestProductJson(token, '/api/marketplace/notifications');
+  if (
+    !isRecord(payload) ||
+    !Array.isArray(payload.notifications) ||
+    typeof payload.unreadCount !== 'number' ||
+    !Number.isInteger(payload.unreadCount) ||
+    payload.unreadCount < 0
+  ) {
+    throw new Error('The server returned an invalid Marketplace notifications response.');
+  }
+  return {
+    notifications: payload.notifications.map(parseMarketplaceOrderNotification),
+    unreadCount: payload.unreadCount,
+  };
+}
+
+export async function markMarketplaceNotificationsRead(token: string): Promise<void> {
+  const payload = await requestProductJson(token, '/api/marketplace/notifications/read', {
+    method: 'PUT',
+  });
+  if (!isRecord(payload) || payload.unreadCount !== 0) {
+    throw new Error('The server could not mark Marketplace notifications as read.');
+  }
+}
+
 export async function getMarketplaceOrderRequests(
   token: string,
 ): Promise<MarketplaceOrderRecord[]> {
@@ -634,6 +728,36 @@ export async function reviewMarketplaceOrder(
   );
   if (!isRecord(payload) || !isRecord(payload.order)) {
     throw new Error('The server returned an invalid Marketplace order review response.');
+  }
+  return parseMarketplaceOrderRecord(payload.order);
+}
+
+export async function cancelMarketplaceOrder(
+  token: string,
+  orderNumber: string,
+): Promise<MarketplaceOrderHistoryItem> {
+  const payload = await requestProductJson(
+    token,
+    `/api/marketplace/orders/${encodeURIComponent(orderNumber)}/cancel`,
+    { method: 'PUT' },
+  );
+  if (!isRecord(payload) || !isRecord(payload.order)) {
+    throw new Error('The server returned an invalid Marketplace order cancellation response.');
+  }
+  return parseMarketplaceOrderHistoryItem(payload.order);
+}
+
+export async function fulfillMarketplaceOrder(
+  token: string,
+  orderNumber: string,
+): Promise<MarketplaceOrderRecord> {
+  const payload = await requestProductJson(
+    token,
+    `/api/marketplace/orders/${encodeURIComponent(orderNumber)}/fulfill`,
+    { method: 'PUT' },
+  );
+  if (!isRecord(payload) || !isRecord(payload.order)) {
+    throw new Error('The server returned an invalid Marketplace order fulfillment response.');
   }
   return parseMarketplaceOrderRecord(payload.order);
 }

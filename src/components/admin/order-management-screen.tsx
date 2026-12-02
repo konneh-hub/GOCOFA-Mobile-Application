@@ -12,6 +12,7 @@ import {
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons';
 
 import {
+  fulfillMarketplaceOrder,
   getMarketplaceOrderRequests,
   reviewMarketplaceOrder,
 } from '@/lib/product-api';
@@ -44,6 +45,7 @@ function statusLabel(status: MarketplaceOrderRecord['status']) {
   if (status === 'confirmed') return 'Confirmed';
   if (status === 'rejected') return 'Rejected';
   if (status === 'cancelled') return 'Cancelled';
+  if (status === 'fulfilled') return 'Fulfilled';
   return 'Pending review';
 }
 
@@ -119,6 +121,27 @@ export function OrderManagementScreen({
     }
   };
 
+  const handleFulfill = async (order: MarketplaceOrderRecord) => {
+    setActiveOrderNumber(order.orderNumber);
+    setError(null);
+    try {
+      const updatedOrder = await fulfillMarketplaceOrder(token, order.orderNumber);
+      setOrders((current) =>
+        current.map((item) =>
+          item.orderNumber === updatedOrder.orderNumber ? updatedOrder : item,
+        ),
+      );
+    } catch (fulfillError) {
+      setError(
+        fulfillError instanceof Error
+          ? fulfillError.message
+          : 'Unable to mark this Marketplace order fulfilled.',
+      );
+    } finally {
+      setActiveOrderNumber(null);
+    }
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.headingRow}>
@@ -179,6 +202,7 @@ export function OrderManagementScreen({
                         style={[
                           styles.status,
                           order.status === 'confirmed' && styles.confirmedStatus,
+                          order.status === 'fulfilled' && styles.confirmedStatus,
                           order.status === 'rejected' && styles.rejectedStatus,
                         ]}>
                         {statusLabel(order.status)}
@@ -258,7 +282,29 @@ export function OrderManagementScreen({
                       {order.rejectionReason && (
                         <Text style={styles.rejectionReason}>{order.rejectionReason}</Text>
                       )}
+                      {order.fulfilledAt && (
+                        <Text style={styles.detailText}>
+                          Fulfilled {formatTimestamp(order.fulfilledAt)}
+                          {order.fulfilledByName ? ` by ${order.fulfilledByName}` : ''}
+                        </Text>
+                      )}
                     </View>
+                  )}
+                  {order.status === 'confirmed' && canReview && (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={activeOrderNumber !== null}
+                      onPress={() => void handleFulfill(order)}
+                      style={[
+                        styles.confirmButton,
+                        activeOrderNumber !== null && styles.disabledButton,
+                      ]}>
+                      {isSubmitting ? (
+                        <ActivityIndicator color={colors.white} size="small" />
+                      ) : (
+                        <Text style={styles.confirmButtonText}>Mark fulfilled</Text>
+                      )}
+                    </Pressable>
                   )}
                   {order.status === 'pending' && !canReview && (
                     <Text style={styles.stateText}>You can view but not review this request.</Text>

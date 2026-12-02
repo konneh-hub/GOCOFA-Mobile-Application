@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import { cacheResponse } from './cache.js';
 import { config } from './config.js';
+import { recordAuditEvent } from './audit-log.js';
 import { requireAdmin, requireAuth, requirePermission } from './middleware/auth.js';
 import {
   isValidUuid,
@@ -145,6 +146,17 @@ router.put('/:purchaseId/review', requireAdmin, async (request, response) => {
       );
     }
 
+    await recordAuditEvent(client, {
+      actorUserId: request.auth.userId,
+      action: 'cocoa_purchase.reviewed',
+      entityType: 'cocoa_purchase',
+      entityId: request.params.purchaseId,
+      details: {
+        previousStatus: 'pending',
+        status: input.status,
+        ...(input.rejectionReason ? { rejectionReason: input.rejectionReason } : {}),
+      },
+    });
     const purchases = await queryPurchaseRows(
       client,
       request.auth.userId,

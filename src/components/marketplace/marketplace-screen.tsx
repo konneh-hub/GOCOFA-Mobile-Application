@@ -33,10 +33,10 @@ import {
   checkoutMarketplaceCart,
   getMarketplaceCart,
   getMarketplaceFavorites,
-  getMarketplaceOrderHistory,
+  getMarketplaceNotifications,
   getMarketplaceProducts,
   getMarketplaceTheme,
-  markMarketplaceOrderHistoryRead,
+  markMarketplaceNotificationsRead,
   removeMarketplaceCartItem,
   setMarketplaceFavorite,
   setMarketplaceTheme,
@@ -44,7 +44,7 @@ import {
 } from '@/lib/product-api';
 import type {
   MarketplaceCartItem,
-  MarketplaceOrderHistoryItem,
+  MarketplaceOrderNotification,
   MarketplaceOrderRequest,
   MarketplaceProduct,
   MarketplaceTheme,
@@ -475,6 +475,8 @@ export function MarketplaceScreen() {
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [cart, setCart] = useState<MarketplaceCartItem[]>([]);
+  const [notifications, setNotifications] = useState<MarketplaceOrderNotification[]>([]);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
   const [accountState, setAccountState] = useState<'checking' | 'guest' | 'user'>('checking');
   const [theme, setTheme] = useState<MarketplaceTheme>('dark');
   const [tab, setTab] = useState<MarketplaceTab>('home');
@@ -560,14 +562,17 @@ export function MarketplaceScreen() {
       setSessionToken(session.token);
       setAccountState('user');
 
-      const [nextFavorites, nextCart, nextTheme] = await Promise.all([
+      const [nextFavorites, nextCart, nextTheme, nextNotifications] = await Promise.all([
         getMarketplaceFavorites(session.token),
         getMarketplaceCart(session.token),
         getMarketplaceTheme(session.token),
+        getMarketplaceNotifications(session.token),
       ]);
       setFavorites(nextFavorites);
       setCart(nextCart);
       setTheme(nextTheme);
+      setNotifications(nextNotifications.notifications);
+      setUnreadNotificationCount(nextNotifications.unreadCount);
     } catch (accountLoadError) {
       setAccountError(
         accountLoadError instanceof Error
@@ -577,6 +582,26 @@ export function MarketplaceScreen() {
       if (!verifiedUser) setAccountState('guest');
     }
   }, [router]);
+
+  const handleMarkNotificationsRead = useCallback(async () => {
+    if (!sessionToken) return;
+    setAccountError(null);
+    try {
+      await markMarketplaceNotificationsRead(sessionToken);
+      setNotifications((current) => current.map((notification) => ({
+        ...notification,
+        isRead: true,
+        readAt: notification.readAt ?? new Date().toISOString(),
+      })));
+      setUnreadNotificationCount(0);
+    } catch (notificationError) {
+      setAccountError(
+        notificationError instanceof Error
+          ? notificationError.message
+          : 'Unable to mark Marketplace notifications as read.',
+      );
+    }
+  }, [sessionToken]);
 
   useEffect(() => {
     void Promise.resolve().then(loadProducts);
@@ -1046,7 +1071,9 @@ export function MarketplaceScreen() {
         ? 'Your favourites'
         : tab === 'cart'
           ? 'Your cart'
-          : 'Sierra Leone Cocoa';
+          : tab === 'notifications'
+            ? 'Notifications'
+              : 'Sierra Leone Cocoa';
   const pageSubtitle =
     tab === 'settings'
       ? isPasswordScreen
@@ -1056,7 +1083,9 @@ export function MarketplaceScreen() {
         ? 'Saved cocoa listings are kept with your account.'
         : tab === 'cart'
           ? 'Check quantities before sending your order requests.'
-          : 'Verified cocoa listings from our farming communities.';
+          : tab === 'notifications'
+            ? 'Updates about your Marketplace orders.'
+            : 'Verified cocoa listings from our farming communities.';
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -1261,6 +1290,57 @@ export function MarketplaceScreen() {
                   </Pressable>
                 </>
               )}
+            </View>
+          ) : tab === 'notifications' ? (
+            <View style={styles.orderHistoryList}>
+              {unreadNotificationCount > 0 && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void handleMarkNotificationsRead()}
+                  style={styles.saveButton}>
+                  <Text style={styles.saveButtonText}>Mark all as read</Text>
+                </Pressable>
+              )}
+              {notifications.length === 0 ? (
+                <View style={styles.statePanel}>
+                  <MaterialDesignIcons color={palette.muted} name="bell-outline" size={30} />
+                  <Text style={styles.emptyTitle}>No notifications yet</Text>
+                  <Text style={styles.stateText}>
+                    Order confirmations, declines and fulfillment updates will appear here.
+                  </Text>
+                </View>
+              ) : notifications.map((notification) => (
+                <View
+                  key={notification.id}
+                  style={[
+                    styles.orderHistoryCard,
+                    !notification.isRead && styles.orderHistoryCardUnread,
+                  ]}>
+                  <View style={styles.orderHistoryHeading}>
+                    <Text style={styles.orderHistoryProduct}>{notification.productName}</Text>
+                    <View style={[
+                      styles.orderStatusBadge,
+                      notification.eventType === 'rejected'
+                        ? styles.orderStatusRejected
+                        : styles.orderStatusConfirmed,
+                    ]}>
+                      <Text style={[
+                        styles.orderStatusText,
+                        notification.eventType === 'rejected'
+                          ? styles.orderStatusRejectedText
+                          : styles.orderStatusConfirmedText,
+                      ]}>
+                        {notification.eventType}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.orderHistoryNumber}>{notification.orderNumber}</Text>
+                  <Text style={styles.orderHistoryDetail}>{notification.message}</Text>
+                  <Text style={styles.orderHistoryDate}>
+                    {new Date(notification.createdAt).toLocaleString()}
+                  </Text>
+                </View>
+              ))}
             </View>
           ) : isPasswordScreen ? (
             <View style={styles.cartList}>
@@ -1501,13 +1581,38 @@ export function MarketplaceScreen() {
                     setError(null);
                     setAccountError(null);
                     if (item.id !== 'cart') setCartMessage(null);
+                    if (item.id === 'notifications') {
+                      void (async () => {
+                        if (!sessionToken) return;
+                        try {
+                          const result = await getMarketplaceNotifications(sessionToken);
+                          setNotifications(result.notifications);
+                          setUnreadNotificationCount(result.unreadCount);
+                        } catch (notificationError) {
+                          setAccountError(
+                            notificationError instanceof Error
+                              ? notificationError.message
+                              : 'Unable to load Marketplace notifications.',
+                          );
+                        }
+                      })();
+                    }
                   }}
                   style={[styles.tabButton, isSelected && styles.tabButtonActive]}>
-                  <MaterialDesignIcons
-                    color={isSelected ? palette.primary : palette.muted}
-                    name={item.icon}
-                    size={22}
-                  />
+                  <View style={styles.notificationIconWrap}>
+                    <MaterialDesignIcons
+                      color={isSelected ? palette.primary : palette.muted}
+                      name={item.icon}
+                      size={22}
+                    />
+                    {item.id === 'notifications' && unreadNotificationCount > 0 && (
+                      <View style={styles.notificationBadge}>
+                        <Text style={styles.notificationBadgeText}>
+                          {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
                   <Text style={[styles.tabLabel, isSelected && styles.tabLabelActive]}>
                     {item.id === 'cart' && cartCount > 0
                       ? `${item.label} (${cartCount.toLocaleString(undefined, { maximumFractionDigits: 3 })})`

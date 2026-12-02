@@ -23,6 +23,7 @@ const roles = new Map([[adminId, 'admin']]);
 
 function createMemoryPool() {
   const farms = [];
+  const auditEvents = [];
   let photoId = 0;
   const findFarmRows = (userId, requestedFarmId) => farms
     .filter((farm) => requestedFarmId === null || farm.id === requestedFarmId)
@@ -55,6 +56,18 @@ function createMemoryPool() {
       if (!farm) return { rowCount: 0, rows: [] };
       farm.verification_status = values[1];
       farm.rejection_reason = values[2];
+      if (sql.includes('INSERT INTO audit_logs')) {
+        auditEvents.push({
+          actor_user_id: values[3],
+          action: 'farm.reviewed',
+          entity_type: 'farm',
+          entity_id: farm.id,
+          details: {
+            status: farm.verification_status,
+            rejectionReason: farm.rejection_reason,
+          },
+        });
+      }
       return { rowCount: 1, rows: [{ id: farm.id }] };
     }
     if (sql.includes('DELETE FROM farms WHERE id = $1')) {
@@ -110,6 +123,7 @@ function createMemoryPool() {
   };
 
   return {
+    auditEvents,
     query: execute,
     async connect() {
       return { query: execute, release() {} };
@@ -147,8 +161,7 @@ function createMemoryCache() {
   };
 }
 
-async function startServer(context, redis = null) {
-  const pool = createMemoryPool();
+async function startServer(context, redis = null, pool = createMemoryPool()) {
   const server = createApp(pool, redis).listen(0, '127.0.0.1');
   await once(server, 'listening');
   context.after(() => new Promise((resolve) => server.close(resolve)));
@@ -173,7 +186,8 @@ const validFarm = {
 };
 
 test('farm CRUD requires its own permission and submitted farms can be reviewed by admins', async (context) => {
-  const baseUrl = await startServer(context);
+  const pool = createMemoryPool();
+  const baseUrl = await startServer(context, null, pool);
   const readerHeaders = { Authorization: `Bearer ${tokenFor(readerId)}` };
   const creatorHeaders = { Authorization: `Bearer ${tokenFor(creatorId)}` };
   const adminHeaders = { Authorization: `Bearer ${tokenFor(adminId)}` };
@@ -216,6 +230,12 @@ test('farm CRUD requires its own permission and submitted farms can be reviewed 
   });
   assert.equal(verifiedResponse.status, 200);
   assert.equal((await verifiedResponse.json()).farm.verificationStatus, 'verified');
+  assert.equal(pool.auditEvents.length, 1);
+  assert.equal(pool.auditEvents[0].action, 'farm.reviewed');
+  assert.deepEqual(pool.auditEvents[0].details, {
+    status: 'verified',
+    rejectionReason: null,
+  });
 });
 
 test('farm photo uploads require farm permissions without granting farmer-upload access', async (context) => {

@@ -254,28 +254,54 @@ router.put('/:productId/review', requireAdmin, async (request, response) => {
     throw error;
   }
 
-  const result = await request.app.locals.pool.query(
-    `UPDATE products
-     SET verification_status = $2,
-         rejection_reason = $3,
-         reviewed_by = $4,
-         reviewed_at = NOW()
-     WHERE id = $1 AND verification_status = 'pending'
-     RETURNING id`,
-    [productId, input.status, input.rejectionReason, request.auth.userId],
-  );
-  if (result.rowCount === 0) {
-    const existing = await request.app.locals.pool.query(
-      'SELECT id FROM products WHERE id = $1',
-      [productId],
+  const client = await request.app.locals.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `WITH updated AS (
+         UPDATE products
+         SET verification_status = $2,
+             rejection_reason = $3,
+             reviewed_by = $4,
+             reviewed_at = NOW()
+         WHERE id = $1 AND verification_status = 'pending'
+         RETURNING id, verification_status, rejection_reason
+       ),
+       audit AS (
+         INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details)
+         SELECT $4, 'product.reviewed', 'product', updated.id::text,
+                jsonb_build_object(
+                  'status', updated.verification_status,
+                  'rejectionReason', updated.rejection_reason
+                )
+         FROM updated
+         RETURNING entity_id
+       )
+       SELECT updated.id
+       FROM updated
+       JOIN audit ON audit.entity_id = updated.id::text`,
+      [productId, input.status, input.rejectionReason, request.auth.userId],
     );
-    return existing.rowCount === 0
-      ? response.status(404).json({ error: 'Product not found.' })
-      : response.status(409).json({ error: 'This product has already been reviewed.' });
-  }
+    if (result.rowCount === 0) {
+      const existing = await client.query(
+        'SELECT id FROM products WHERE id = $1',
+        [productId],
+      );
+      await client.query('ROLLBACK');
+      return existing.rowCount === 0
+        ? response.status(404).json({ error: 'Product not found.' })
+        : response.status(409).json({ error: 'This product has already been reviewed.' });
+    }
 
-  const products = await queryProducts(request.app.locals.pool, productId);
-  return response.json({ product: toProductResponse(products[0]) });
+    const products = await queryProducts(client, productId);
+    await client.query('COMMIT');
+    return response.json({ product: toProductResponse(products[0]) });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 });
 
 export async function queryProducts(pool, productId = null, publicOnly = false) {

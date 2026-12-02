@@ -2,6 +2,7 @@ import { Router } from 'express';
 
 import { queryProducts, toMarketplaceProductResponse } from './product-router.js';
 import { requireAuth, requirePermission, requireRole } from './middleware/auth.js';
+import { createMarketplaceOrderNotification, recordAuditEvent } from './audit-log.js';
 import {
   parseMarketplaceCartQuantityInput,
   parseMarketplaceOrderInput,
@@ -34,6 +35,9 @@ function toOrderResponse(order) {
     reviewedAt: order.reviewed_at,
     reviewedByName: order.reviewed_by_name,
     rejectionReason: order.rejection_reason,
+    cancelledAt: order.cancelled_at,
+    fulfilledAt: order.fulfilled_at,
+    fulfilledByName: order.fulfilled_by_name,
   };
 }
 
@@ -50,6 +54,8 @@ function toCustomerOrderResponse(order) {
     reviewedAt: order.reviewed_at,
     rejectionReason: order.rejection_reason,
     isUnread: order.is_unread,
+    cancelledAt: order.cancelled_at,
+    fulfilledAt: order.fulfilled_at,
   };
 }
 
@@ -82,13 +88,15 @@ async function getOrder(pool, orderNumber) {
     `SELECT orders.order_number, orders.product_code, orders.product_name,
             orders.quantity_kg, orders.price_per_kg, orders.total_cost,
             orders.status, orders.created_at, orders.reviewed_at,
-            orders.rejection_reason,
+            orders.rejection_reason, orders.cancelled_at, orders.fulfilled_at,
             buyers.full_name AS buyer_name, buyers.email AS buyer_email,
             buyers.phone AS buyer_phone,
-            reviewers.full_name AS reviewed_by_name
+            reviewers.full_name AS reviewed_by_name,
+            fulfillers.full_name AS fulfilled_by_name
      FROM marketplace_order_requests AS orders
      JOIN users AS buyers ON buyers.id = orders.buyer_id
      LEFT JOIN users AS reviewers ON reviewers.id = orders.reviewed_by
+     LEFT JOIN users AS fulfillers ON fulfillers.id = orders.fulfilled_by
      WHERE orders.order_number = $1`,
     [orderNumber],
   );
@@ -104,13 +112,15 @@ router.get(
       `SELECT orders.order_number, orders.product_code, orders.product_name,
               orders.quantity_kg, orders.price_per_kg, orders.total_cost,
               orders.status, orders.created_at, orders.reviewed_at,
-              orders.rejection_reason,
+              orders.rejection_reason, orders.cancelled_at, orders.fulfilled_at,
               buyers.full_name AS buyer_name, buyers.email AS buyer_email,
               buyers.phone AS buyer_phone,
-              reviewers.full_name AS reviewed_by_name
+              reviewers.full_name AS reviewed_by_name,
+              fulfillers.full_name AS fulfilled_by_name
        FROM marketplace_order_requests AS orders
        JOIN users AS buyers ON buyers.id = orders.buyer_id
        LEFT JOIN users AS reviewers ON reviewers.id = orders.reviewed_by
+       LEFT JOIN users AS fulfillers ON fulfillers.id = orders.fulfilled_by
        ORDER BY CASE orders.status
                   WHEN 'pending' THEN 0
                   WHEN 'confirmed' THEN 1
@@ -132,8 +142,9 @@ router.get('/orders/history', ...requireMarketplaceUser, async (request, respons
               customer_orders.price_per_kg, customer_orders.total_cost,
               customer_orders.status, customer_orders.created_at,
               customer_orders.reviewed_at, customer_orders.rejection_reason,
+              customer_orders.cancelled_at, customer_orders.fulfilled_at,
               (
-                customer_orders.status IN ('confirmed', 'rejected')
+                customer_orders.status IN ('confirmed', 'rejected', 'fulfilled')
                 AND customer_orders.customer_read_at IS NULL
               ) AS is_unread
        FROM marketplace_order_requests AS customer_orders
@@ -146,7 +157,7 @@ router.get('/orders/history', ...requireMarketplaceUser, async (request, respons
       `SELECT COUNT(*)::INTEGER AS unread_count
        FROM marketplace_order_requests
        WHERE buyer_id = $1
-         AND status IN ('confirmed', 'rejected')
+         AND status IN ('confirmed', 'rejected', 'fulfilled')
          AND customer_read_at IS NULL`,
       [request.auth.userId],
     ),
@@ -162,12 +173,118 @@ router.put('/orders/history/read', ...requireMarketplaceUser, async (request, re
     `UPDATE marketplace_order_requests
      SET customer_read_at = NOW()
      WHERE buyer_id = $1
-       AND status IN ('confirmed', 'rejected')
+       AND status IN ('confirmed', 'rejected', 'fulfilled')
        AND customer_read_at IS NULL`,
     [request.auth.userId],
   );
   return response.json({ unreadCount: 0 });
 });
+
+router.get('/notifications', ...requireMarketplaceUser, async (request, response) => {
+  const result = await request.app.locals.pool.query(
+    `SELECT notifications.id, notifications.event_type, notifications.created_at,
+            notifications.read_at, orders.order_number, orders.product_name
+     FROM marketplace_order_notifications AS notifications
+     JOIN marketplace_order_requests AS orders ON orders.id = notifications.order_id
+     WHERE notifications.recipient_id = $1
+     ORDER BY notifications.created_at DESC, notifications.id DESC
+     LIMIT 100`,
+    [request.auth.userId],
+  );
+  const unreadResult = await request.app.locals.pool.query(
+    `SELECT COUNT(*)::INTEGER AS unread_count
+     FROM marketplace_order_notifications
+     WHERE recipient_id = $1 AND read_at IS NULL`,
+    [request.auth.userId],
+  );
+  return response.json({
+    notifications: result.rows.map((notification) => ({
+      id: notification.id,
+      orderNumber: notification.order_number,
+      productName: notification.product_name,
+      eventType: notification.event_type,
+      message: notification.event_type === 'confirmed'
+        ? 'Your order was confirmed.'
+        : notification.event_type === 'rejected'
+          ? 'Your order was declined.'
+          : 'Your order was marked fulfilled.',
+      createdAt: notification.created_at,
+      readAt: notification.read_at,
+      isRead: notification.read_at !== null,
+    })),
+    unreadCount: Number(unreadResult.rows[0]?.unread_count ?? 0),
+  });
+});
+
+router.put('/notifications/read', ...requireMarketplaceUser, async (request, response) => {
+  await request.app.locals.pool.query(
+    `UPDATE marketplace_order_notifications
+     SET read_at = NOW()
+     WHERE recipient_id = $1 AND read_at IS NULL`,
+    [request.auth.userId],
+  );
+  return response.json({ unreadCount: 0 });
+});
+
+router.put(
+  '/orders/:orderNumber/cancel',
+  ...requireMarketplaceUser,
+  async (request, response) => {
+    const orderNumber = request.params.orderNumber;
+    if (!/^GOCOFA-ORD-\d{8,}$/.test(orderNumber)) {
+      return response.status(400).json({ error: 'orderNumber must be a valid Marketplace order number.' });
+    }
+
+    const client = await request.app.locals.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const orderResult = await client.query(
+        `SELECT id, status
+         FROM marketplace_order_requests
+         WHERE order_number = $1 AND buyer_id = $2
+         FOR UPDATE`,
+        [orderNumber, request.auth.userId],
+      );
+      if (orderResult.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return response.status(404).json({ error: 'Marketplace order not found.' });
+      }
+
+      const order = orderResult.rows[0];
+      if (order.status !== 'pending') {
+        await client.query('ROLLBACK');
+        return response.status(409).json({
+          error: 'Only pending Marketplace orders can be cancelled.',
+        });
+      }
+
+      await client.query(
+        `UPDATE marketplace_order_requests
+         SET status = 'cancelled', cancelled_at = NOW()
+         WHERE id = $1 AND status = 'pending'`,
+        [order.id],
+      );
+      await recordAuditEvent(client, {
+        actorUserId: request.auth.userId,
+        action: 'marketplace.order.cancelled',
+        entityType: 'marketplace_order_request',
+        entityId: orderNumber,
+        details: { previousStatus: 'pending', status: 'cancelled' },
+      });
+      const cancelledOrder = await getOrder(client, orderNumber);
+      await client.query('COMMIT');
+
+      return response.json({
+        order: toCustomerOrderResponse({ ...cancelledOrder, is_unread: false }),
+      });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
+);
 
 router.get('/products', async (request, response) => {
   const products = await queryProducts(request.app.locals.pool, null, true);
@@ -384,7 +501,7 @@ router.post(
              quantity_kg, price_per_kg, total_cost
            )
            VALUES ($1, $2, $3, $4, $5, $6, ROUND($5::numeric * $6::numeric, 2))
-           RETURNING order_number, product_code, product_name, quantity_kg,
+           RETURNING id, order_number, product_code, product_name, quantity_kg,
                      price_per_kg, total_cost, status, created_at`,
           [
             request.auth.userId,
@@ -395,7 +512,20 @@ router.post(
             item.price_per_kg,
           ],
         );
-        orders.push(orderResult.rows[0]);
+        const order = orderResult.rows[0];
+        await recordAuditEvent(client, {
+          actorUserId: request.auth.userId,
+          action: 'marketplace.order.created',
+          entityType: 'marketplace_order_request',
+          entityId: order.order_number,
+          details: {
+            status: 'pending',
+            productCode: order.product_code,
+            quantityKg: Number(order.quantity_kg),
+            source: 'cart_checkout',
+          },
+        });
+        orders.push(order);
       }
 
       await client.query(
@@ -545,10 +675,86 @@ router.put(
          WHERE id = $1`,
         [order.id, input.status, request.auth.userId, input.rejectionReason],
       );
+      await createMarketplaceOrderNotification(client, order.id, input.status);
+      await recordAuditEvent(client, {
+        actorUserId: request.auth.userId,
+        action: `marketplace.order.${input.status}`,
+        entityType: 'marketplace_order_request',
+        entityId: orderNumber,
+        details: {
+          previousStatus: 'pending',
+          status: input.status,
+          quantityKg: Number(order.quantity_kg),
+          ...(input.rejectionReason ? { rejectionReason: input.rejectionReason } : {}),
+        },
+      });
       const reviewedOrder = await getOrder(client, orderNumber);
       await client.query('COMMIT');
 
       return response.json({ order: toOrderResponse(reviewedOrder) });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
+);
+
+router.put(
+  '/orders/:orderNumber/fulfill',
+  requireAuth,
+  requirePermission(orderManagementResource, 'update'),
+  async (request, response) => {
+    const orderNumber = request.params.orderNumber;
+    if (!/^GOCOFA-ORD-\d{8,}$/.test(orderNumber)) {
+      return response.status(400).json({ error: 'orderNumber must be a valid Marketplace order number.' });
+    }
+
+    const client = await request.app.locals.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const orderResult = await client.query(
+        `SELECT id, status, buyer_id
+         FROM marketplace_order_requests
+         WHERE order_number = $1
+         FOR UPDATE`,
+        [orderNumber],
+      );
+      if (orderResult.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return response.status(404).json({ error: 'Marketplace order not found.' });
+      }
+
+      const order = orderResult.rows[0];
+      if (order.status !== 'confirmed') {
+        await client.query('ROLLBACK');
+        return response.status(409).json({
+          error: 'Only confirmed Marketplace orders can be marked fulfilled.',
+        });
+      }
+
+      await client.query(
+        `UPDATE marketplace_order_requests
+         SET status = 'fulfilled',
+             fulfilled_at = NOW(),
+             fulfilled_by = $2,
+             customer_read_at = NULL
+         WHERE id = $1 AND status = 'confirmed'`,
+        [order.id, request.auth.userId],
+      );
+      await createMarketplaceOrderNotification(client, order.id, 'fulfilled');
+      await recordAuditEvent(client, {
+        actorUserId: request.auth.userId,
+        action: 'marketplace.order.fulfilled',
+        entityType: 'marketplace_order_request',
+        entityId: orderNumber,
+        details: { previousStatus: 'confirmed', status: 'fulfilled' },
+      });
+      const fulfilledOrder = await getOrder(client, orderNumber);
+      await client.query('COMMIT');
+
+      return response.json({ order: toOrderResponse(fulfilledOrder) });
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
@@ -619,7 +825,7 @@ router.post('/orders', requireAuth, async (request, response) => {
          quantity_kg, price_per_kg, total_cost
        )
        VALUES ($1, $2, $3, $4, $5, $6, ROUND($5::numeric * $6::numeric, 2))
-       RETURNING order_number, product_code, product_name, quantity_kg,
+       RETURNING id, order_number, product_code, product_name, quantity_kg,
                  price_per_kg, total_cost, status, created_at`,
       [
         request.auth.userId,
@@ -630,21 +836,32 @@ router.post('/orders', requireAuth, async (request, response) => {
         product.price_per_kg,
       ],
     );
+    const createdOrder = orderResult.rows[0];
+    await recordAuditEvent(client, {
+      actorUserId: request.auth.userId,
+      action: 'marketplace.order.created',
+      entityType: 'marketplace_order_request',
+      entityId: createdOrder.order_number,
+      details: {
+        status: 'pending',
+        productCode: createdOrder.product_code,
+        quantityKg: Number(createdOrder.quantity_kg),
+      },
+    });
     await client.query('COMMIT');
 
-    const order = orderResult.rows[0];
-      return response.status(201).json({
-        order: {
-          orderNumber: order.order_number,
-          productCode: order.product_code,
-          productName: order.product_name,
-          quantityKg: Number(order.quantity_kg),
-          pricePerKg: Number(order.price_per_kg),
-          totalCost: Number(order.total_cost),
-          status: order.status,
-          createdAt: order.created_at,
-        },
-      });
+    return response.status(201).json({
+      order: {
+        orderNumber: createdOrder.order_number,
+        productCode: createdOrder.product_code,
+        productName: createdOrder.product_name,
+        quantityKg: Number(createdOrder.quantity_kg),
+        pricePerKg: Number(createdOrder.price_per_kg),
+        totalCost: Number(createdOrder.total_cost),
+        status: createdOrder.status,
+        createdAt: createdOrder.created_at,
+      },
+    });
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

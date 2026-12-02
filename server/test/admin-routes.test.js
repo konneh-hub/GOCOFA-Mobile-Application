@@ -75,10 +75,12 @@ function createMemoryPool() {
     ['admin', new Set(permissions.map((item) => item.id))],
     ['agent', new Set(['00000000-0000-4000-8000-000000000015'])],
   ]);
+  const auditEvents = [];
 
   return {
     rolePermissions,
     users: directoryUsers,
+    auditEvents,
     async query(sql, values = []) {
       if (sql.includes('permissions.resource = $2')) {
         const role = userRoles.get(values[0]);
@@ -204,6 +206,38 @@ function createMemoryPool() {
             return { rowCount: rows.length, rows };
           }
 
+          if (sql.includes('SELECT permissions.resource ||')) {
+            const role = roles.find((item) => item.id === values[0]);
+            const assignedPermissions = rolePermissions.get(role.name) ?? new Set();
+            const rows = permissions
+              .filter((permission) => assignedPermissions.has(permission.id))
+              .map((permission) => ({ key: `${permission.resource}:${permission.action}` }));
+            return { rowCount: rows.length, rows };
+          }
+
+          if (sql.includes('UPDATE users AS target')) {
+            const [userId, role] = values;
+            const user = directoryUsers.find((item) => item.id === userId);
+            if (!user || userRoles.get(userId) === 'admin') {
+              return { rowCount: 0, rows: [] };
+            }
+
+            userRoles.set(userId, role);
+            user.role_name = role;
+            user.updated_at = new Date().toISOString();
+            return {
+              rowCount: 1,
+              rows: [{
+                id: user.id,
+                full_name: user.full_name,
+                email: user.email,
+                phone: user.phone,
+                created_at: user.created_at,
+                updated_at: user.updated_at,
+              }],
+            };
+          }
+
           if (sql.includes('DELETE FROM role_permissions')) {
             const role = roles.find((item) => item.id === values[0]);
             rolePermissions.set(role.name, new Set());
@@ -214,6 +248,17 @@ function createMemoryPool() {
             const role = roles.find((item) => item.id === values[0]);
             rolePermissions.set(role.name, new Set(values[1]));
             return { rowCount: values[1].length, rows: [] };
+          }
+
+          if (sql.includes('INSERT INTO audit_logs')) {
+            auditEvents.push({
+              actor_user_id: values[0],
+              action: values[1],
+              entity_type: values[2],
+              entity_id: values[3],
+              details: JSON.parse(values[4]),
+            });
+            return { rowCount: 1, rows: [] };
           }
 
           throw new Error('Unexpected query in test database.');
@@ -263,6 +308,8 @@ test('only admins can replace role permissions', async (context) => {
     [...pool.rolePermissions.get('agent')].sort(),
     [permissions[0].id, permissions[1].id].sort(),
   );
+  assert.equal(pool.auditEvents[0].action, 'admin.role.permissions_changed');
+  assert.deepEqual(pool.auditEvents[0].details.permissions, ['agents:read', 'agents:update']);
 
   const moduleAccess = await fetch(`${baseUrl}/api/admin/roles/agent/permissions`, {
     method: 'PUT',
@@ -326,7 +373,8 @@ test('admins can list users by role and invalid roles are rejected', async (cont
 });
 
 test('admins can reassign non-admin user roles but cannot assign the admin role', async (context) => {
-  const server = createApp(createMemoryPool()).listen(0, '127.0.0.1');
+  const pool = createMemoryPool();
+  const server = createApp(pool).listen(0, '127.0.0.1');
   await once(server, 'listening');
   context.after(() => new Promise((resolve) => server.close(resolve)));
 
@@ -345,6 +393,9 @@ test('admins can reassign non-admin user roles but cannot assign the admin role'
   });
   assert.equal(reassigned.status, 200);
   assert.equal((await reassigned.json()).user.role, 'field_officer');
+  assert.equal(pool.auditEvents[0].action, 'admin.user.role_changed');
+  assert.equal(pool.auditEvents[0].actor_user_id, adminId);
+  assert.deepEqual(pool.auditEvents[0].details, { assignedRole: 'field_officer' });
 
   const adminRoleAssignment = await fetch(`${baseUrl}/${standardUserId}/role`, {
     method: 'PUT',

@@ -88,27 +88,49 @@ router.put('/:farmId/review', requireAdmin, async (request, response) => {
     throw error;
   }
 
-  const result = await request.app.locals.pool.query(
-    `UPDATE farms
-     SET verification_status = $2,
-         rejection_reason = $3,
-         reviewed_by = $4,
-         reviewed_at = NOW(),
-         updated_at = NOW()
-     WHERE id = $1
-     RETURNING id`,
-    [request.params.farmId, input.status, input.rejectionReason, request.auth.userId],
-  );
-  if (result.rowCount === 0) {
-    return response.status(404).json({ error: 'Farm not found.' });
-  }
+  const client = await request.app.locals.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `WITH updated AS (
+         UPDATE farms
+         SET verification_status = $2,
+             rejection_reason = $3,
+             reviewed_by = $4,
+             reviewed_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING id, verification_status, rejection_reason
+       ),
+       audit AS (
+         INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details)
+         SELECT $4, 'farm.reviewed', 'farm', updated.id::text,
+                jsonb_build_object(
+                  'status', updated.verification_status,
+                  'rejectionReason', updated.rejection_reason
+                )
+         FROM updated
+         RETURNING entity_id
+       )
+       SELECT updated.id
+       FROM updated
+       JOIN audit ON audit.entity_id = updated.id::text`,
+      [request.params.farmId, input.status, input.rejectionReason, request.auth.userId],
+    );
+    if (result.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return response.status(404).json({ error: 'Farm not found.' });
+    }
 
-  const farms = await queryFarmRows(
-    request.app.locals.pool,
-    request.auth.userId,
-    request.params.farmId,
-  );
-  return response.json({ farm: toFarmResponse(farms.rows[0]) });
+    const farms = await queryFarmRows(client, request.auth.userId, request.params.farmId);
+    await client.query('COMMIT');
+    return response.json({ farm: toFarmResponse(farms.rows[0]) });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 });
 
 router.put('/:farmId', requirePermission(moduleResource, 'update'), async (request, response) => {
