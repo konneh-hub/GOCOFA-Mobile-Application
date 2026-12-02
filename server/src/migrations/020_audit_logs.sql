@@ -1,6 +1,6 @@
 CREATE TABLE audit_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  actor_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  actor_id UUID,
   actor_role VARCHAR(40),
   action VARCHAR(80) NOT NULL,
   resource VARCHAR(80) NOT NULL,
