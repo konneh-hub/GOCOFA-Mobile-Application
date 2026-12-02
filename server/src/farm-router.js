@@ -1,6 +1,7 @@
 import { Router } from 'express';
 
 import { config } from './config.js';
+import { writeAuditLog } from './audit-log-service.js';
 import { cacheResponse } from './cache.js';
 import { requireAdmin, requireAuth, requirePermission } from './middleware/auth.js';
 import {
@@ -62,6 +63,23 @@ router.post('/', requirePermission(moduleResource, 'create'), async (request, re
     }
 
     await insertFarmPhotos(client, inserted.rows[0].id, input.photos);
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: 'farm.created',
+      resource: 'farm',
+      resourceId: inserted.rows[0].id,
+      summary: 'A farm registration was created.',
+      afterData: {
+        farmerId: input.farmerId,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        areaHectares: input.areaHectares,
+        photoCount: input.photos.length,
+      },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
     const farms = await queryFarmRows(client, request.auth.userId, inserted.rows[0].id);
     await client.query('COMMIT');
     return response.status(201).json({ farm: toFarmResponse(farms.rows[0]) });
@@ -131,7 +149,7 @@ router.put('/:farmId', requirePermission(moduleResource, 'update'), async (reque
   try {
     await client.query('BEGIN');
     const existingFarm = await client.query(
-      'SELECT id FROM farms WHERE id = $1',
+      'SELECT id, farmer_id, verification_status, area_hectares FROM farms WHERE id = $1 FOR UPDATE',
       [request.params.farmId],
     );
     if (existingFarm.rowCount === 0) {
@@ -177,6 +195,27 @@ router.put('/:farmId', requirePermission(moduleResource, 'update'), async (reque
 
     await client.query('DELETE FROM farm_photos WHERE farm_id = $1', [request.params.farmId]);
     await insertFarmPhotos(client, request.params.farmId, input.photos);
+    await writeAuditLog(client, {
+      actorId: request.auth.userId,
+      action: 'farm.updated',
+      resource: 'farm',
+      resourceId: request.params.farmId,
+      summary: 'A farm registration was updated and returned to pending review.',
+      beforeData: {
+        farmerId: existingFarm.rows[0].farmer_id,
+        verificationStatus: existingFarm.rows[0].verification_status,
+        areaHectares: existingFarm.rows[0].area_hectares,
+      },
+      afterData: {
+        farmerId: input.farmerId,
+        verificationStatus: 'pending',
+        areaHectares: input.areaHectares,
+        photoCount: input.photos.length,
+      },
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent'),
+      requestId: request.id ?? null,
+    });
     const farms = await queryFarmRows(client, request.auth.userId, request.params.farmId);
     await client.query('COMMIT');
     return response.json({ farm: toFarmResponse(farms.rows[0]) });
